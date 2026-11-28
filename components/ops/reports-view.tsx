@@ -510,13 +510,15 @@ function ExecutiveControlTowerView({ ex }: { ex: ExecutiveReport }) {
       </Card>
 
       <div className="grid2">
-        <Card title="Vendor Acquisition & Supply Pool Funnel" sub={`${fmtNum(pool.totalPool)} active prospects in database · ${pool.needsLeadReview} waiting for lead review`}>
+        <Card title="Vendor Acquisition & Supply Pool Funnel" sub={`${fmtNum(pool.totalPool)} active in Ops sheet · ${fmtNum(pool.done ?? 0)} Done saved · ${fmtNum(pool.genericPhone ?? 0)} using generic desk # · ${pool.needsLeadReview} waiting for review`}>
           <Bars
             rows={[
               { label: "Total Prospect Pool", n: pool.totalPool },
               { label: "Never Called Yet", n: pool.neverCalled },
               { label: "Calling in Progress", n: pool.inProgress },
               { label: "Interested / Hot", n: pool.interested },
+              { label: "Done (Saved in Ops)", n: pool.done ?? 0 },
+              { label: "Using Generic Desk #", n: pool.genericPhone ?? 0 },
               { label: "In Onboarding Sheet", n: pool.onboarding },
               { label: "Converted Live", n: pool.live },
               { label: "Closed / Not Interested", n: pool.closedOut },

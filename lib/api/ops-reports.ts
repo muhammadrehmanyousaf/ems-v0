@@ -148,7 +148,7 @@ export interface ExecutiveReport {
     clientsReceived: ExecutiveKpiStat; clientsResponded: ExecutiveKpiStat; clientsBooked: ExecutiveKpiStat
     bookingsCreated: ExecutiveKpiStat; bookingsConfirmed: ExecutiveKpiStat; confirmedGmvPkr: ExecutiveKpiStat
   }
-  prospectPool: { totalPool: number; neverCalled: number; inProgress: number; interested: number; onboarding: number; live: number; closedOut: number; needsLeadReview: number }
+  prospectPool: { totalPool: number; neverCalled: number; inProgress: number; interested: number; onboarding: number; done?: number; genericPhone?: number; live: number; closedOut: number; needsLeadReview: number }
   catalogHealth: {
     total: number; live: number; notLive: number; livePct: number | null
     byStatus: { approved: number; submitted: number; pendingReview: number; draft: number; suspended: number }

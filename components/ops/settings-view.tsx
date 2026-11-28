@@ -200,6 +200,23 @@ function DispositionsCard({ canEdit }: { canEdit: boolean }) {
   )
 }
 
+function SharedDeskNumbersCard({ entry, canEdit }: { entry?: OpsSettingsMap["generic_phone_keys"]; canEdit: boolean }) {
+  const save = useSave("generic_phone_keys")
+  const initial = (entry?.value ?? ["3274811220"]).join(", ")
+  const [text, setText] = useState(initial)
+  useEffect(() => setText((entry?.value ?? ["3274811220"]).join(", ")), [entry])
+  const parsed = text.split(/[,\s]+/).map((s) => s.replace(/\D/g, "").slice(-10)).filter((s) => s.length >= 7)
+  const dirty = JSON.stringify([...new Set(["3274811220", ...parsed])].sort()) !== JSON.stringify([...new Set(["3274811220", ...(entry?.value ?? ["3274811220"])])].sort())
+  return (
+    <Card title="Shared / Generic Company Desk Numbers" sub="Vendors using these numbers never block each other as duplicates in imports, quick-add, or the workbench. WeddingWala default 03274811220 is always enabled.">
+      <Row label="Shared desk numbers (comma separated)" hint="Last 10 digits stored cleanly alongside default 03274811220." htmlFor="s-generic">
+        <Input id="s-generic" value={text} disabled={!canEdit} onChange={(e) => setText(e.target.value)} placeholder="3274811220" style={{ minWidth: 260 }} />
+      </Row>
+      <SaveBar dirty={dirty} pending={save.isPending} canEdit={canEdit} onSave={() => save.mutate(parsed)} onReset={() => setText(initial)} />
+    </Card>
+  )
+}
+
 export function SettingsView() {
   const { can } = useOps()
   const canEdit = can("ops_settings")
@@ -209,6 +226,7 @@ export function SettingsView() {
       <PageHead title="Settings" sub="The rules the call center runs on." actions={!canEdit ? <Status tone="warn">Read only</Status> : undefined} />
       {q.isLoading ? <Card flush><SkelRows rows={8} /></Card> : q.isError ? <Card><ErrorState message={opsErrorMessage(q.error)} onRetry={() => q.refetch()} /></Card> : (
         <div className="stack">
+          <SharedDeskNumbersCard entry={q.data!.settings.generic_phone_keys} canEdit={canEdit} />
           <GoLiveCard entry={q.data!.settings.go_live_minimum} canEdit={canEdit} />
           <div className="grid2" style={{ alignItems: "start" }}>
             <CallingCard settings={q.data!.settings} canEdit={canEdit} />

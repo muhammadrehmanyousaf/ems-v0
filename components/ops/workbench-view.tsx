@@ -1,0 +1,806 @@
+"use client"
+
+// Unified 1-Page Live Call & Done-Vendor Workbench (/ops/workbench/new & /ops/workbench/[id]).
+// Designed for non-technical Team A agents (Rubab) on a live phone call:
+//   - Toggle Personal Phone vs WeddingWala Generic Desk Number (03274811220) with ZERO duplicate blocks
+//   - Fill vendor info, rates, capacity, halls, packages & menus on ONE clean page
+//   - "Save Progress" or "Mark Done (Keep in Sheet)" anytime with ZERO required email/photo blockers
+//   - Optionally create Website Listing + record Consent + upload Photos + Publish Live without ever leaving this page.
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useEffect, useMemo, useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  ArrowLeft, Building2, CalendarClock, CheckCircle2, ChevronDown, ChevronUp,
+  ExternalLink, Globe, Headphones, KeyRound, MessageCircle, Phone, Plus, Save, ShieldCheck, Sparkles, Store, Trash2,
+} from "lucide-react"
+
+import { MediaManager } from "@/components/ops/media-manager"
+import { useOps } from "@/components/ops/ops-shell"
+import {
+  Btn, Card, Check_, ErrorState, Field, IconBtn, Input, Notice, PageHead, Select, SkelRows, Status, Textarea,
+  fmtWhen, useOpsToast,
+} from "@/components/ops/ops-ui"
+import { StatusBadge, dueLabel } from "@/components/ops/prospect-bits"
+import { SheetFields } from "@/components/ops/sheet-form"
+import { opsApi, opsErrorMessage } from "@/lib/api/ops"
+import { listingApi, opsErrorData, type GoLiveGap } from "@/lib/api/ops-onboarding"
+import { workbenchApi, type WorkbenchAction, type WorkbenchPayload } from "@/lib/api/ops-workbench"
+import { VENDOR_TYPES } from "@/lib/vendor-types"
+
+const GENERIC_DEFAULT = "03274811220"
+const CORE_KEYS = new Set([
+  "name", "ownerName", "phoneNumber", "whatsappNumber", "email", "city", "subArea",
+  "officeAddress", "officeGoogleLink", "venueType", "subBusinessType", "minimumPrice",
+  "maxCapacity", "description", "packages", "menus", "halls",
+])
+
+const VENUE_TYPES = [
+  { value: "marquee", label: "Marquee" },
+  { value: "marriage_hall", label: "Marriage Hall" },
+  { value: "banquet_hall", label: "Banquet Hall" },
+  { value: "wedding_lawn", label: "Wedding Lawn" },
+  { value: "farmhouse", label: "Farmhouse" },
+  { value: "four_star", label: "4-Star Hotel" },
+  { value: "five_star", label: "5-Star Hotel" },
+  { value: "rooftop", label: "Rooftop" },
+  { value: "beach", label: "Beach" },
+  { value: "private_estate", label: "Private Estate" },
+  { value: "masjid", label: "Masjid (Nikah)" },
+]
+
+const GAP_PLAIN: Record<string, string> = {
+  name: "Vendor name",
+  vendorType: "Category",
+  city: "City",
+  area: "Area / Locality",
+  phone: "Phone number",
+  ownerName: "Owner / manager name",
+  subBusinessType: "Venue type / sub-type",
+  image: "At least 1 photo",
+  capacity: "Guest capacity",
+  priceOrMenu: "Starting price, package, or menu",
+  email: "Owner email",
+  consent: "Vendor agreement (Consent)",
+  logo: "Brand logo",
+  description: "Description",
+  whatsapp: "WhatsApp number",
+}
+
+interface PkgRow { name: string; price: string; features: string }
+interface MenuRow { title: string; price: string; itemsText: string }
+interface HallRow { name: string; capacity: string }
+
+function toWaHref(raw: string): string | null {
+  const d = raw.replace(/\D/g, "")
+  if (d.length < 10) return null
+  const num = d.startsWith("92") ? d : d.startsWith("0") ? `92${d.slice(1)}` : `92${d}`
+  return `https://wa.me/${num}`
+}
+
+export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
+  const { can } = useOps()
+  const router = useRouter()
+  const qc = useQueryClient()
+  const toast = useOpsToast()
+  const isNew = prospectId === null
+
+  const citiesQ = useQuery({ queryKey: ["ops", "cities"], queryFn: opsApi.cities, staleTime: 120_000 })
+  const wbQ = useQuery({
+    queryKey: ["ops", "workbench", prospectId],
+    queryFn: () => workbenchApi.get(prospectId!),
+    enabled: !isNew && !!prospectId,
+    staleTime: 10_000,
+  })
+
+  // Basic contact & business state
+  const [name, setName] = useState("")
+  const [vendorType, setVendorType] = useState("")
+  const [cityId, setCityId] = useState("")
+  const [area, setArea] = useState("")
+  const [contactPerson, setContactPerson] = useState("")
+  const [usesGenericPhone, setUsesGenericPhone] = useState(true)
+  const [phone, setPhone] = useState(GENERIC_DEFAULT)
+  const [whatsapp, setWhatsapp] = useState("")
+  const [email, setEmail] = useState("")
+  const [address, setAddress] = useState("")
+  const [mapsUrl, setMapsUrl] = useState("")
+  const [notes, setNotes] = useState("")
+
+  // Rates, Capacity, Sub-type & Summary
+  const [startingPrice, setStartingPrice] = useState("")
+  const [capacity, setCapacity] = useState("")
+  const [venueType, setVenueType] = useState("")
+  const [subTypes, setSubTypes] = useState("")
+  const [description, setDescription] = useState("")
+  const [packages, setPackages] = useState<PkgRow[]>([])
+  const [menus, setMenus] = useState<MenuRow[]>([])
+  const [halls, setHalls] = useState<HallRow[]>([])
+
+  // Extra dynamic fields from sheet + call note / callback + consent
+  const [extraData, setExtraData] = useState<Record<string, unknown>>({})
+  const [showExtras, setShowExtras] = useState(false)
+  const [callNote, setCallNote] = useState("")
+  const [callbackAt, setCallbackAt] = useState("")
+  const [consentAgreed, setConsentAgreed] = useState(false)
+  const [ownerEmailDraft, setOwnerEmailDraft] = useState("")
+  const [pwdLink, setPwdLink] = useState<string | null>(null)
+  const [lastWarning, setLastWarning] = useState<{ message?: string; gaps?: string[] } | null>(null)
+  const [initializedFor, setInitializedFor] = useState<number | "new" | null>(null)
+
+  // Hydrate once per prospect load
+  useEffect(() => {
+    if (isNew) {
+      if (initializedFor !== "new") {
+        setInitializedFor("new")
+      }
+      return
+    }
+    const wb = wbQ.data
+    if (!wb || initializedFor === wb.prospect.id) return
+    hydrateFromPayload(wb)
+    setInitializedFor(wb.prospect.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew, wbQ.data, initializedFor])
+
+  function hydrateFromPayload(wb: WorkbenchPayload) {
+    const p = wb.prospect
+    const d = wb.draft.data || {}
+    setName(p.name || String(d.name || ""))
+    setVendorType(p.vendorType || "")
+    setCityId(p.cityId ? String(p.cityId) : "")
+    setArea(p.area || String(d.subArea || ""))
+    setContactPerson(p.contactPerson || String(d.ownerName || ""))
+    const isGen = !!p.usesGenericPhone || (p.primaryPhoneKey === "3274811220")
+    setUsesGenericPhone(isGen)
+    const firstPh = p.phones?.[0]?.raw || (isGen ? GENERIC_DEFAULT : "")
+    setPhone(firstPh)
+    setWhatsapp(p.whatsapp || String(d.whatsappNumber || ""))
+    setEmail(p.email || String(d.email || ""))
+    setOwnerEmailDraft(p.email || String(d.email || ""))
+    setAddress(p.address || String(d.officeAddress || ""))
+    setMapsUrl(p.mapsUrl || String(d.officeGoogleLink || ""))
+    setNotes(p.notes || "")
+    setStartingPrice(
+      d.minimumPrice != null ? String(d.minimumPrice) : p.startingPricePkr != null ? String(Number(p.startingPricePkr)) : "",
+    )
+    setCapacity(d.maxCapacity != null ? String(d.maxCapacity) : p.capacity != null ? String(p.capacity) : "")
+    setVenueType(String(d.venueType || ""))
+    setSubTypes(Array.isArray(d.subBusinessType) ? (d.subBusinessType as string[]).join(", ") : "")
+    setDescription(String(d.description || ""))
+    setPackages(
+      Array.isArray(d.packages)
+        ? (d.packages as Record<string, unknown>[]).map((pk) => ({
+            name: String(pk.name || ""),
+            price: pk.price != null ? String(pk.price) : "",
+            features: Array.isArray(pk.features) ? (pk.features as string[]).join(", ") : String(pk.features || ""),
+          }))
+        : [],
+    )
+    setMenus(
+      Array.isArray(d.menus)
+        ? (d.menus as Record<string, unknown>[]).map((mn) => ({
+            title: String(mn.title || ""),
+            price: mn.price != null ? String(mn.price) : "",
+            itemsText: Array.isArray(mn.items) ? (mn.items as string[]).join("\n") : String(mn.items || ""),
+          }))
+        : [],
+    )
+    setHalls(
+      Array.isArray(d.halls)
+        ? (d.halls as Record<string, unknown>[]).map((hl) => ({
+            name: String(hl.name || ""),
+            capacity: hl.capacity != null ? String(hl.capacity) : "",
+          }))
+        : [],
+    )
+    setExtraData({ ...d })
+    setConsentAgreed(!!wb.liveListing?.consents?.some((c) => c.kind !== "withdrawn"))
+  }
+
+  const cities = (citiesQ.data?.cities ?? []).filter((c) => c.active)
+  const extraSteps = useMemo(() => {
+    const steps = wbQ.data?.sheet?.steps ?? []
+    return steps
+      .map((st) => ({ ...st, fields: st.fields.filter((f) => !CORE_KEYS.has(f.key) && !f.destination.startsWith("list.")) }))
+      .filter((st) => st.fields.length > 0)
+  }, [wbQ.data?.sheet])
+
+  function buildPayload(action: WorkbenchAction) {
+    const cityObj = cities.find((c) => String(c.id) === cityId)
+    const cleanPackages = packages
+      .filter((p) => p.name.trim())
+      .map((p) => ({ name: p.name.trim(), price: p.price ? Number(p.price.replace(/,/g, "")) || p.price : "", features: p.features.trim() }))
+    const cleanMenus = menus
+      .filter((m) => m.title.trim())
+      .map((m) => ({
+        title: m.title.trim(),
+        price: m.price ? Number(m.price.replace(/,/g, "")) || m.price : "",
+        items: m.itemsText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+      }))
+    const cleanHalls = halls
+      .filter((h) => h.name.trim())
+      .map((h) => ({ name: h.name.trim(), capacity: h.capacity ? Number(h.capacity) || "" : "" }))
+    const parsedSub = subTypes
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+    const sheetData: Record<string, unknown> = {
+      ...extraData,
+      name: name.trim(),
+      ownerName: contactPerson.trim() || undefined,
+      phoneNumber: usesGenericPhone ? (phone.trim() || GENERIC_DEFAULT) : phone.trim(),
+      whatsappNumber: whatsapp.trim() || undefined,
+      email: email.trim() || undefined,
+      city: cityObj?.name || undefined,
+      subArea: area.trim() || undefined,
+      officeAddress: address.trim() || undefined,
+      officeGoogleLink: mapsUrl.trim() || undefined,
+      description: description.trim() || undefined,
+      minimumPrice: startingPrice.trim() ? Number(startingPrice.replace(/,/g, "")) : undefined,
+      maxCapacity: capacity.trim() ? Number(capacity.replace(/,/g, "")) : undefined,
+      venueType: vendorType === "Wedding venue" && venueType ? venueType : undefined,
+      subBusinessType: parsedSub.length ? parsedSub : (vendorType && vendorType !== "Wedding venue" && vendorType !== "Car rental" ? [vendorType] : undefined),
+      packages: cleanPackages.length ? cleanPackages : undefined,
+      menus: cleanMenus.length ? cleanMenus : undefined,
+      halls: cleanHalls.length ? cleanHalls : undefined,
+    }
+    for (const k of Object.keys(sheetData)) {
+      if (sheetData[k] === undefined) delete sheetData[k]
+    }
+
+    return {
+      action,
+      basic: {
+        name: name.trim(),
+        vendorType: vendorType || null,
+        cityId: cityId ? Number(cityId) : null,
+        city: cityObj?.name || null,
+        area: area.trim() || null,
+        address: address.trim() || null,
+        mapsUrl: mapsUrl.trim() || null,
+        email: email.trim() || null,
+        contactPerson: contactPerson.trim() || null,
+        phone: usesGenericPhone ? (phone.trim() || GENERIC_DEFAULT) : phone.trim(),
+        whatsapp: whatsapp.trim(),
+        usesGenericPhone,
+        notes: notes.trim() || null,
+      },
+      sheetData,
+      call: (callNote.trim() || (action === "callback" && callbackAt))
+        ? {
+            outcome: "spoke" as const,
+            disposition: action === "callback" ? "busy_callback" : "interested",
+            channel: "call" as const,
+            note: callNote.trim() || undefined,
+            nextActionAt: action === "callback" && callbackAt ? new Date(callbackAt).toISOString() : undefined,
+            forceLog: !!callNote.trim(),
+          }
+        : undefined,
+      consentAgreed,
+      consentNote: consentAgreed ? "Vendor agreed verbally during live Team A call" : undefined,
+    }
+  }
+
+  const saveMut = useMutation({
+    mutationFn: async (action: WorkbenchAction) => {
+      if (!name.trim()) throw new Error("Please enter the vendor / business name first.")
+      if (action === "callback" && !callbackAt) throw new Error("Choose callback date & time first.")
+      const payload = buildPayload(action)
+      if (isNew) return workbenchApi.quickCreate(payload)
+      return workbenchApi.save(prospectId!, payload)
+    },
+    onSuccess: (res, action) => {
+      setLastWarning(null)
+      const wb = res.workbench
+      hydrateFromPayload(wb)
+      qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
+      qc.invalidateQueries({ queryKey: ["ops", "summary"] })
+      qc.invalidateQueries({ queryKey: ["ops", "home-summary"] })
+
+      if (res.publishedOutcome) {
+        toast({ title: "Vendor is LIVE on WeddingWala!" })
+      } else if (res.listingWarning) {
+        setLastWarning(res.listingWarning)
+        toast({
+          title: "Saved safely in My Vendor Sheet",
+          body: res.listingWarning.gaps?.length
+            ? `Website go-live still needs: ${res.listingWarning.gaps.map((g) => GAP_PLAIN[g] || g).join(", ")}`
+            : res.listingWarning.message,
+          tone: "warn",
+        })
+      } else if (action === "done") {
+        toast({ title: "Marked Done & saved in Ops Sheet" })
+      } else if (action === "create_listing") {
+        toast({ title: "Website listing prepared — upload photos & click Go Live below" })
+      } else if (action === "callback") {
+        toast({ title: "Saved & callback scheduled" })
+      } else {
+        toast({ title: "Progress saved" })
+      }
+
+      if (isNew && wb.prospect.id) {
+        router.replace(`/ops/workbench/${wb.prospect.id}`)
+      } else {
+        qc.setQueryData(["ops", "workbench", wb.prospect.id], wb)
+      }
+    },
+    onError: (e) => {
+      const data = opsErrorData<{ errors?: { field: string; reason: string }[] }>(e)
+      const detail = data?.errors?.[0] ? `${data.errors[0].field}: ${data.errors[0].reason}` : opsErrorMessage(e)
+      toast({ title: "Could not save", body: detail, tone: "bad" })
+    },
+  })
+
+  const attachEmailMut = useMutation({
+    mutationFn: () => listingApi.ownerEmail(wbQ.data!.liveListing!.business.id, ownerEmailDraft.trim()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ops", "workbench", prospectId] })
+      toast({ title: "Owner email attached" })
+    },
+    onError: (e) => toast({ title: "Could not save email", body: opsErrorMessage(e), tone: "bad" }),
+  })
+
+  const pwdLinkMut = useMutation({
+    mutationFn: () => listingApi.passwordLink(wbQ.data!.liveListing!.business.id),
+    onSuccess: (r) => {
+      setPwdLink(r.url)
+      toast({ title: "Password setup link created" })
+    },
+    onError: (e) => toast({ title: "Could not create link", body: opsErrorMessage(e), tone: "bad" }),
+  })
+
+  const toggleGenericMode = (nextGeneric: boolean) => {
+    setUsesGenericPhone(nextGeneric)
+    if (nextGeneric) {
+      if (!phone.trim() || phone.replace(/\D/g, "").length < 7) setPhone(GENERIC_DEFAULT)
+    } else if (phone.replace(/\D/g, "").slice(-10) === "3274811220") {
+      setPhone("")
+    }
+  }
+
+  if (!isNew && wbQ.isLoading) return <><PageHead title="Opening vendor form…" /><Card flush><SkelRows rows={8} /></Card></>
+  if (!isNew && (wbQ.isError || !wbQ.data)) {
+    return <Card><ErrorState message={opsErrorMessage(wbQ.error, "Could not open this vendor.")} onRetry={() => wbQ.refetch()} /></Card>
+  }
+
+  const p = wbQ.data?.prospect
+  const liveListing = wbQ.data?.liveListing
+  const businessId = liveListing?.business.id || p?.businessId || null
+  const isVenue = vendorType === "Wedding venue"
+  const showMenus = vendorType === "Wedding venue" || vendorType === "Catering"
+  const waDirect = toWaHref(whatsapp || phone)
+  const callHref = phone.replace(/\D/g, "").length >= 7 ? `tel:${phone.replace(/\s+/g, "")}` : null
+  const pending = saveMut.isPending
+
+  return (
+    <>
+      <div style={{ marginBottom: 10 }} className="row between">
+        <Link href="/ops/prospects" className="btn btn-link" style={{ paddingLeft: 0 }}>
+          <ArrowLeft size={15} aria-hidden />Back to My Vendor Sheet
+        </Link>
+        {p?.id && (
+          <div className="row" style={{ gap: 8 }}>
+            {businessId && (
+              <Link href={`/ops/find/${businessId}`} className="btn btn-ghost sm">
+                <Store size={14} aria-hidden />Website listing #{businessId}
+              </Link>
+            )}
+            <Link href={`/ops/prospects/${p.id}`} className="btn btn-link sm muted">Classic call view</Link>
+          </div>
+        )}
+      </div>
+
+      <PageHead
+        title={isNew ? "Live Call & Vendor Entry Form" : (name || p?.name || "Vendor")}
+        sub={
+          <span className="row" style={{ gap: 8 }}>
+            {p && <StatusBadge status={p.status} />}
+            {usesGenericPhone && <Status tone="acc">Generic Desk # (0327-4811220)</Status>}
+            {liveListing?.business.status === "approved" && liveListing.business.slug && (
+              <a href={`/vendors/${liveListing.business.slug}`} target="_blank" rel="noopener noreferrer" className="small" style={{ color: "var(--accent-ink)", fontWeight: 600 }}>
+                Live on WeddingWala <ExternalLink size={12} style={{ display: "inline", verticalAlign: "-1px" }} />
+              </a>
+            )}
+            {!p && <span>Fill details while speaking to the vendor on call — save anytime, even without email or personal phone.</span>}
+          </span>
+        }
+        actions={
+          <div className="row" style={{ gap: 8 }}>
+            {can("ops_prospect_call") && (
+              <Btn icon={<Save size={15} aria-hidden />} loading={pending && saveMut.variables === "save"} disabled={pending} onClick={() => saveMut.mutate("save")}>
+                Save Progress
+              </Btn>
+            )}
+            {can("ops_prospect_call") && (
+              <Btn variant="primary" icon={<CheckCircle2 size={15} aria-hidden />} loading={pending && saveMut.variables === "done"} disabled={pending} onClick={() => saveMut.mutate("done")}>
+                Save as Done (Keep in Ops)
+              </Btn>
+            )}
+            {can("ops_onboard_direct") && (
+              <Btn icon={<Globe size={15} aria-hidden />} loading={pending && saveMut.variables === "publish"} disabled={pending} onClick={() => saveMut.mutate("publish")}>
+                Save &amp; Put on Website
+              </Btn>
+            )}
+          </div>
+        }
+      />
+
+      {lastWarning && (
+        <div style={{ marginBottom: 14 }}>
+          <Notice tone="warn">
+            <strong>Your vendor data is saved safely in Ops!</strong>{" "}
+            {lastWarning.gaps?.length
+              ? `Before making it live on weddingwala.pk, just add: ${lastWarning.gaps.map((g) => GAP_PLAIN[g] || g).join(", ")}.`
+              : lastWarning.message}
+          </Notice>
+        </div>
+      )}
+
+      <div className="cols-main">
+        <div className="stack">
+          {/* 1. BASIC CALL & CONTACT DETAILS */}
+          <Card title="1. Call &amp; Contact Information" sub="Fill while talking. Multiple vendors can safely share WeddingWala's generic number.">
+            <div className="stack" style={{ gap: 14 }}>
+              <div className="grid2">
+                <Field label="Business / Vendor Name" htmlFor="wb-name" required>
+                  <Input id="wb-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Royal Palm Marquee" />
+                </Field>
+                <Field label="Category" htmlFor="wb-type" hint="Choosing a category unlocks category packages & facilities.">
+                  <Select id="wb-type" value={vendorType} onChange={(e) => setVendorType(e.target.value)}>
+                    <option value="">Choose category…</option>
+                    {Object.values(VENDOR_TYPES).map((vt) => <option key={vt} value={vt}>{vt}</option>)}
+                  </Select>
+                </Field>
+              </div>
+
+              <div className="grid2">
+                <Field label="City" htmlFor="wb-city">
+                  <Select id="wb-city" value={cityId} onChange={(e) => setCityId(e.target.value)}>
+                    <option value="">Select city…</option>
+                    {cities.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Area / Society / Road" htmlFor="wb-area">
+                  <Input id="wb-area" value={area} onChange={(e) => setArea(e.target.value)} placeholder="e.g. Johar Town, DHA Phase 5, Gulberg" />
+                </Field>
+              </div>
+
+              {/* Phone Mode Switcher — solves the #1 blocker cleanly */}
+              <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--border)", background: usesGenericPhone ? "var(--accent-wash)" : "var(--surface-2)" }}>
+                <div className="row between" style={{ marginBottom: 10, gap: 8 }}>
+                  <span className="lbl" style={{ margin: 0 }}>Phone Number Option</span>
+                  <div className="row" style={{ gap: 6 }}>
+                    <Btn size="sm" variant={usesGenericPhone ? "primary" : "ghost"} onClick={() => toggleGenericMode(true)}>
+                      WeddingWala Generic # (0327-4811220)
+                    </Btn>
+                    <Btn size="sm" variant={!usesGenericPhone ? "primary" : "ghost"} onClick={() => toggleGenericMode(false)}>
+                      Vendor&apos;s Own Mobile #
+                    </Btn>
+                  </div>
+                </div>
+
+                <div className="grid2">
+                  <Field
+                    label={usesGenericPhone ? "Desk Number (Shared Generic Allowed)" : "Vendor Mobile / PTCL"}
+                    htmlFor="wb-phone"
+                    hint={usesGenericPhone ? "Stored cleanly in Ops tables even if used for many vendors." : "Pakistani number like 0300-1234567"}
+                  >
+                    <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                      <Input id="wb-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={GENERIC_DEFAULT} inputMode="tel" />
+                      {callHref && <a className="btn btn-ghost sm" href={callHref} title="Call"><Phone size={14} /></a>}
+                    </div>
+                  </Field>
+                  <Field label="WhatsApp Number (Optional)" htmlFor="wb-wa" hint="If they have a separate WhatsApp">
+                    <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                      <Input id="wb-wa" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="03xx xxxxxxx" inputMode="tel" />
+                      {waDirect && <a className="btn btn-ghost sm" href={waDirect} target="_blank" rel="noopener noreferrer" title="Open WhatsApp Web"><MessageCircle size={14} /></a>}
+                    </div>
+                  </Field>
+                </div>
+              </div>
+
+              <div className="grid2">
+                <Field label="Owner / Manager Name" htmlFor="wb-owner">
+                  <Input id="wb-owner" value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} placeholder="Person you spoke with" />
+                </Field>
+                <Field label="Email (Optional — Needed Only to Publish Live)" htmlFor="wb-email">
+                  <Input id="wb-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="owner@example.com" />
+                </Field>
+              </div>
+
+              <div className="grid2">
+                <Field label="Street Address" htmlFor="wb-addr">
+                  <Input id="wb-addr" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Full address" />
+                </Field>
+                <Field label="Google Maps Link" htmlFor="wb-maps">
+                  <Input id="wb-maps" value={mapsUrl} onChange={(e) => setMapsUrl(e.target.value)} placeholder="https://maps.google.com/..." />
+                </Field>
+              </div>
+
+              <Field label="Internal Remarks / Notes" htmlFor="wb-notes">
+                <Textarea id="wb-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything helpful from the call (commission terms, busy dates, manager attitude…)" />
+              </Field>
+            </div>
+          </Card>
+
+          {/* 2. RATES, CAPACITY, PACKAGES & MENUS */}
+          <Card title="2. Pricing, Capacity, Packages &amp; Menus" sub="Enter whatever rates the vendor tells you on call.">
+            <div className="stack" style={{ gap: 16 }}>
+              <div className="grid2">
+                <Field label="Starting Price (PKR)" htmlFor="wb-price" hint="Minimum booking or per-head base price">
+                  <Input id="wb-price" inputMode="numeric" value={startingPrice} onChange={(e) => setStartingPrice(e.target.value)} placeholder="e.g. 1500000" />
+                </Field>
+                <Field label={isVenue ? "Max Guest Capacity" : "Capacity / Scale (Optional)"} htmlFor="wb-cap">
+                  <Input id="wb-cap" inputMode="numeric" value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="e.g. 800" />
+                </Field>
+              </div>
+
+              <div className="grid2">
+                {isVenue ? (
+                  <Field label="Venue Type" htmlFor="wb-vtype">
+                    <Select id="wb-vtype" value={venueType} onChange={(e) => setVenueType(e.target.value)}>
+                      <option value="">Choose venue type…</option>
+                      {VENUE_TYPES.map((vt) => <option key={vt.value} value={vt.value}>{vt.label}</option>)}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label="Sub-types / Tags" htmlFor="wb-sub">
+                    <Input id="wb-sub" value={subTypes} onChange={(e) => setSubTypes(e.target.value)} placeholder={vendorType || "e.g. Bridal, Barat, Outdoor"} />
+                  </Field>
+                )}
+                <Field label="Short Public Description" htmlFor="wb-desc">
+                  <Input id="wb-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="1–2 line summary for customers" />
+                </Field>
+              </div>
+
+              {/* Packages builder */}
+              <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+                <div className="row between" style={{ marginBottom: 8 }}>
+                  <span className="lbl" style={{ margin: 0 }}>Packages ({packages.length})</span>
+                  <Btn size="sm" icon={<Plus size={14} />} onClick={() => setPackages((prev) => [...prev, { name: "", price: "", features: "" }])}>
+                    Add Package
+                  </Btn>
+                </div>
+                {packages.length === 0 ? (
+                  <p className="small muted" style={{ margin: 0 }}>No packages added yet — click Add Package to list Gold/Silver/Standard packages.</p>
+                ) : (
+                  <div className="stack" style={{ gap: 8 }}>
+                    {packages.map((pk, idx) => (
+                      <div key={idx} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 140px 1.4fr auto", alignItems: "end", padding: 10, borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                        <Field label="Name"><Input value={pk.name} onChange={(e) => setPackages((p2) => p2.map((x, i) => i === idx ? { ...x, name: e.target.value } : x))} placeholder="Gold Package" /></Field>
+                        <Field label="Price (PKR)"><Input inputMode="numeric" value={pk.price} onChange={(e) => setPackages((p2) => p2.map((x, i) => i === idx ? { ...x, price: e.target.value } : x))} placeholder="1500000" /></Field>
+                        <Field label="Included"><Input value={pk.features} onChange={(e) => setPackages((p2) => p2.map((x, i) => i === idx ? { ...x, features: e.target.value } : x))} placeholder="Hall, AC, Sound, Stage" /></Field>
+                        <IconBtn label="Remove package" onClick={() => setPackages((p2) => p2.filter((_, i) => i !== idx))}><Trash2 size={14} /></IconBtn>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Menus builder (Venue / Catering) */}
+              {showMenus && (
+                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+                  <div className="row between" style={{ marginBottom: 8 }}>
+                    <span className="lbl" style={{ margin: 0 }}>Per-Head Menus ({menus.length})</span>
+                    <Btn size="sm" icon={<Plus size={14} />} onClick={() => setMenus((prev) => [...prev, { title: "", price: "", itemsText: "" }])}>
+                      Add Menu
+                    </Btn>
+                  </div>
+                  {menus.length === 0 ? (
+                    <p className="small muted" style={{ margin: 0 }}>No food menus added yet.</p>
+                  ) : (
+                    <div className="stack" style={{ gap: 8 }}>
+                      {menus.map((mn, idx) => (
+                        <div key={idx} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 140px 1.4fr auto", alignItems: "start", padding: 10, borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                          <Field label="Menu Name"><Input value={mn.title} onChange={(e) => setMenus((p2) => p2.map((x, i) => i === idx ? { ...x, title: e.target.value } : x))} placeholder="Standard Menu" /></Field>
+                          <Field label="Per Head (PKR)"><Input inputMode="numeric" value={mn.price} onChange={(e) => setMenus((p2) => p2.map((x, i) => i === idx ? { ...x, price: e.target.value } : x))} placeholder="2200" /></Field>
+                          <Field label="Dishes (1 per line)"><Textarea rows={2} value={mn.itemsText} onChange={(e) => setMenus((p2) => p2.map((x, i) => i === idx ? { ...x, itemsText: e.target.value } : x))} placeholder={"Chicken Karahi\nBiryani\nKheer"} /></Field>
+                          <div style={{ paddingTop: 22 }}><IconBtn label="Remove menu" onClick={() => setMenus((p2) => p2.filter((_, i) => i !== idx))}><Trash2 size={14} /></IconBtn></div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Halls builder (Venue) */}
+              {isVenue && (
+                <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+                  <div className="row between" style={{ marginBottom: 8 }}>
+                    <span className="lbl" style={{ margin: 0 }}>Halls / Lawns ({halls.length})</span>
+                    <Btn size="sm" icon={<Plus size={14} />} onClick={() => setHalls((prev) => [...prev, { name: "", capacity: "" }])}>
+                      Add Hall
+                    </Btn>
+                  </div>
+                  {halls.length > 0 && (
+                    <div className="stack" style={{ gap: 8 }}>
+                      {halls.map((hl, idx) => (
+                        <div key={idx} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 160px auto", alignItems: "end", padding: 10, borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                          <Field label="Hall / Lawn Name"><Input value={hl.name} onChange={(e) => setHalls((p2) => p2.map((x, i) => i === idx ? { ...x, name: e.target.value } : x))} placeholder="Main Marquee" /></Field>
+                          <Field label="Guests"><Input inputMode="numeric" value={hl.capacity} onChange={(e) => setHalls((p2) => p2.map((x, i) => i === idx ? { ...x, capacity: e.target.value } : x))} placeholder="600" /></Field>
+                          <IconBtn label="Remove hall" onClick={() => setHalls((p2) => p2.filter((_, i) => i !== idx))}><Trash2 size={14} /></IconBtn>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 3. EXPANDABLE EXTRA DETAILS */}
+          {!isNew && extraSteps.length > 0 && (
+            <Card
+              title="3. Facilities &amp; Extra Details (Optional)"
+              sub="Parking, AC, cancellation rules &amp; category specifics — open only if you need them."
+              actions={
+                <Btn size="sm" icon={showExtras ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setShowExtras((s) => !s)}>
+                  {showExtras ? "Hide Extra Fields" : `Show ${extraSteps.reduce((a, s) => a + s.fields.length, 0)} Extra Fields`}
+                </Btn>
+              }
+            >
+              {showExtras ? (
+                <div className="stack" style={{ gap: 20 }}>
+                  {extraSteps.map((st) => (
+                    <div key={st.id} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 14 }}>
+                      <h4 style={{ margin: "0 0 10px", fontSize: 13.5, fontWeight: 700 }}>{st.title}</h4>
+                      <SheetFields fields={st.fields} data={extraData} errors={[]} onChange={(k, v) => setExtraData((prev) => ({ ...prev, [k]: v }))} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="small muted" style={{ margin: 0 }}>Everything here is optional — you can save or mark Done without filling these.</p>
+              )}
+            </Card>
+          )}
+        </div>
+
+        {/* RIGHT RAIL: CALL RESULT, WEBSITE GO-LIVE, PHOTOS & TIMELINE */}
+        <div className="stack">
+          {/* Quick Call Log / Callback */}
+          <Card title="Call Note &amp; Follow-up" sub="Log what happened on this call or set a reminder.">
+            <div className="stack" style={{ gap: 10 }}>
+              <Field label="Call Summary Note" htmlFor="wb-callnote">
+                <Textarea id="wb-callnote" rows={2} value={callNote} onChange={(e) => setCallNote(e.target.value)} placeholder="e.g. Owner shared rates; asked to call tomorrow for photos" />
+              </Field>
+              <Field label="Need a Callback? Pick Date &amp; Time" htmlFor="wb-cb">
+                <Input id="wb-cb" type="datetime-local" value={callbackAt} onChange={(e) => setCallbackAt(e.target.value)} />
+              </Field>
+              {can("ops_prospect_call") && (
+                <Btn icon={<CalendarClock size={14} />} disabled={!callbackAt || pending} loading={pending && saveMut.variables === "callback"} onClick={() => saveMut.mutate("callback")}>
+                  Save &amp; Set Callback
+                </Btn>
+              )}
+            </div>
+          </Card>
+
+          {/* Website Listing & Go-Live Card */}
+          <Card
+            title="Website Status (Optional)"
+            sub={
+              businessId
+                ? liveListing?.business.status === "approved"
+                  ? "Visible to couples on WeddingWala.pk!"
+                  : "Hidden draft created — add photo, email & consent to publish live."
+                : "Data stays safely in Ops Tables when saved as Done. Prepare a listing whenever ready for the website."
+            }
+          >
+            <div className="stack" style={{ gap: 12 }}>
+              <Check_ checked={consentAgreed} onChange={setConsentAgreed}>
+                <b>Vendor agreed on call</b> to show their listing &amp; prices on WeddingWala.
+              </Check_>
+
+              {liveListing && liveListing.readiness.gaps.length > 0 && (
+                <Notice tone="warn">
+                  <strong>To go live on WeddingWala.pk, complete:</strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                    {liveListing.readiness.gaps.map((g: GoLiveGap) => (
+                      <li key={g}>{GAP_PLAIN[g] || g}</li>
+                    ))}
+                  </ul>
+                </Notice>
+              )}
+
+              {liveListing?.owner.emailIsPlaceholder && (
+                <div style={{ padding: 10, borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                  <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+                    <Field label="Attach Owner Email for Login / Website" htmlFor="wb-ownemail" className="grow">
+                      <Input id="wb-ownemail" type="email" value={ownerEmailDraft} onChange={(e) => setOwnerEmailDraft(e.target.value)} placeholder="owner@business.com" />
+                    </Field>
+                    <Btn size="sm" variant="primary" loading={attachEmailMut.isPending} disabled={!ownerEmailDraft.trim()} onClick={() => attachEmailMut.mutate()}>
+                      Save Email
+                    </Btn>
+                  </div>
+                </div>
+              )}
+
+              {can("ops_onboard_direct") && (
+                <div className="row" style={{ gap: 8 }}>
+                  {!businessId ? (
+                    <Btn icon={<Building2 size={14} />} loading={pending && saveMut.variables === "create_listing"} disabled={pending} onClick={() => saveMut.mutate("create_listing")}>
+                      Save &amp; Create Draft Listing
+                    </Btn>
+                  ) : liveListing?.business.status !== "approved" ? (
+                    <Btn variant="primary" icon={<Sparkles size={14} />} loading={pending && saveMut.variables === "publish"} disabled={pending} onClick={() => saveMut.mutate("publish")}>
+                      Publish Live Now
+                    </Btn>
+                  ) : (
+                    <Status tone="ok">Published Live (#{businessId})</Status>
+                  )}
+                  {liveListing && !liveListing.owner.emailIsPlaceholder && (
+                    <Btn size="sm" icon={<KeyRound size={14} />} loading={pwdLinkMut.isPending} onClick={() => pwdLinkMut.mutate()}>
+                      Owner Password Link
+                    </Btn>
+                  )}
+                </div>
+              )}
+
+              {pwdLink && (
+                <Field label="One-time Set-Password Link">
+                  <Input readOnly value={pwdLink} onFocus={(e) => e.currentTarget.select()} />
+                </Field>
+              )}
+            </div>
+          </Card>
+
+          {/* Inline Photos & Media Manager */}
+          {businessId && can("ops_media_upload") && (
+            <MediaManager
+              listingId={businessId}
+              businessName={name || "Vendor"}
+              ownerName={contactPerson || null}
+              ownerPhone={phone || null}
+              onChanged={() => qc.invalidateQueries({ queryKey: ["ops", "workbench", prospectId] })}
+            />
+          )}
+
+          {/* Call History */}
+          {wbQ.data && (
+            <Card title="Recent Call History" sub={`${wbQ.data.calls.length} logged calls`}>
+              {wbQ.data.calls.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>No calls logged yet.</p>
+              ) : (
+                <div className="stack" style={{ gap: 8 }}>
+                  {wbQ.data.calls.slice(0, 8).map((c) => (
+                    <div key={c.id} style={{ paddingBottom: 8, borderBottom: "1px solid var(--border)" }}>
+                      <div className="row between">
+                        <span className="strong small">{c.disposition || c.outcome}</span>
+                        <span className="small muted">{fmtWhen(c.at)}</span>
+                      </div>
+                      {c.note && <p className="small" style={{ margin: "2px 0 0" }}>{c.note}</p>}
+                      {c.nextActionAt && <div className="small muted">Callback: {dueLabel(c.nextActionAt).text}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Sticky Action Reminder Bar on mobile / long screens */}
+      <div className="card" style={{ marginTop: 18, padding: 14 }}>
+        <div className="row between" style={{ gap: 10 }}>
+          <div className="small muted">
+            <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />
+            Saved data is kept safely in Ops Tables even if the vendor shares generic desk number <b>0327-4811220</b> or has no email yet.
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            {can("ops_prospect_call") && (
+              <Btn icon={<Save size={15} />} loading={pending && saveMut.variables === "save"} disabled={pending} onClick={() => saveMut.mutate("save")}>
+                Save Progress
+              </Btn>
+            )}
+            {can("ops_prospect_call") && (
+              <Btn variant="primary" icon={<CheckCircle2 size={15} />} loading={pending && saveMut.variables === "done"} disabled={pending} onClick={() => saveMut.mutate("done")}>
+                Save as Done (Keep in Ops)
+              </Btn>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}

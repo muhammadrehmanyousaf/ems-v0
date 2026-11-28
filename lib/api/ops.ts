@@ -82,6 +82,7 @@ export interface OpsSettingsMap {
   consent_chase_hours: OpsSettingEntry<number>
   client_sla: OpsSettingEntry<{ firstResponseMinutes: number; assignmentActionHours: number }>
   lease_minutes: OpsSettingEntry<number>
+  generic_phone_keys?: OpsSettingEntry<string[]>
 }
 export type OpsSettingKey = keyof OpsSettingsMap
 
@@ -121,6 +122,8 @@ export interface OpsHomeSummary {
     connectedToday: number
     interestedToday: number
     interestedOpen: number
+    doneCount?: number
+    genericPhoneCount?: number
     assignmentsOpen: number
     recentRequests?: {
       id: number

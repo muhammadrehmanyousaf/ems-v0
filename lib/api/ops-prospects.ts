@@ -8,8 +8,8 @@ async function unwrap<T>(p: Promise<{ data: { data: T } }>): Promise<T> {
 }
 const BASE = "/api/v1/ops"
 
-export type ProspectStatus = "new" | "attempting" | "contacted" | "interested" | "onboarding" | "live" | "not_interested" | "invalid" | "do_not_contact" | "duplicate"
-export type ProspectView = "mine" | "callbacks" | "upcoming" | "never" | "interested" | "onboarding" | "stale" | "claim_assist" | "closed" | "all"
+export type ProspectStatus = "new" | "attempting" | "contacted" | "interested" | "onboarding" | "done" | "live" | "not_interested" | "invalid" | "do_not_contact" | "duplicate"
+export type ProspectView = "mine" | "callbacks" | "upcoming" | "never" | "interested" | "onboarding" | "done" | "generic" | "stale" | "claim_assist" | "closed" | "all"
 export type CallOutcome = "no_answer" | "busy" | "switched_off" | "wrong_number" | "spoke"
 export type CallChannel = "call" | "whatsapp" | "in_person"
 
@@ -17,11 +17,12 @@ export interface ProspectPhone { raw: string; e164: string | null; key: string; 
 export interface ProspectRow {
   id: number; name: string; vendorType: string | null; cityId: number | null; cityName: string | null; area: string | null
   status: ProspectStatus; disposition: string | null; reviewReason: string | null; ownerUserId: number | null; ownerName: string | null; teamId: number | null
-  attemptCount: number; lastAttemptAt: string | null; nextActionAt: string | null; matchKind: string | null; matchedBusinessId: number | null
+  attemptCount: number; lastAttemptAt: string | null; nextActionAt: string | null; matchKind: string | null; matchedBusinessId: number | null; businessId?: number | null
   priority: number; sourceType: string; primaryPhoneKey: string | null; phones: ProspectPhone[]; lockedByUserId: number | null; lockedUntil: string | null; createdAt: string
+  usesGenericPhone?: boolean; doneAt?: string | null; startingPricePkr?: number | null; capacity?: number | null; vendorSummary?: Record<string, unknown> | null
 }
 export interface ProspectFull extends ProspectRow {
-  address: string | null; mapsUrl: string | null; website: string | null; email: string | null; contactPerson: string | null; notes: string | null
+  address: string | null; mapsUrl: string | null; website: string | null; whatsapp?: string | null; email: string | null; contactPerson: string | null; notes: string | null
   placeId: string | null; cityText: string | null; teamName: string | null; batchFile: string | null; firstAttemptAt: string | null; lastContactedAt: string | null; businessId: number | null
 }
 export interface CallLogRow { id: number; at: string; channel: CallChannel; outcome: CallOutcome; disposition: string; reason: string | null; note: string | null; phoneUsed: string | null; nextActionAt: string | null; statusFrom: string | null; statusTo: string | null; userId: number; agentName: string | null }
@@ -37,17 +38,21 @@ export interface ProspectFacets { vendorTypes: { value: string; n: number }[]; c
 export interface OpsSummary { tasksDue: number; tasksOverdue: number; tasksNext24h: number; readyToCall: number; callsToday: number; connectedToday: number; interestedToday: number; interestedOpen: number; needsReview: number | null }
 export interface TeamAgentRow { userId: number; fullName: string; teamName: string; calls: number; connected: number; interested: number; callsToday: number; openAssigned: number; live: number; overdueTasks: number }
 
-export type ImportField = "name" | "vendorType" | "city" | "area" | "address" | "phone" | "phone2" | "whatsapp" | "email" | "website" | "mapsUrl" | "placeId" | "contactPerson" | "notes"
+export type ImportField =
+  | "name" | "vendorType" | "city" | "area" | "address" | "phone" | "phone2" | "whatsapp" | "email" | "website"
+  | "mapsUrl" | "placeId" | "contactPerson" | "notes"
+  | "price" | "capacity" | "subType" | "packagesText" | "menusText" | "description" | "statusLabel"
 export type ImportMapping = Partial<Record<ImportField, number>>
 export type ImportRowKind = "new" | "error" | "duplicate_file" | "duplicate_prospect" | "existing_vendor" | "matches_listing" | "possible_match"
 export interface ImportRowLabel {
   index: number; row: number; kind: ImportRowKind; name: string; vendorType: string | null; city: string | null; phones: string[]
+  usesGenericPhone?: boolean; doneRequested?: boolean; startingPricePkr?: number | null; capacity?: number | null
   errors: string[]; warnings: string[]; ref: { prospectId?: number; businessId?: number; name?: string; row?: number; claimed?: boolean } | null
 }
-export interface ImportSummary { total: number; new: number; matchesListing: number; possibleMatch: number; duplicateFile: number; duplicateProspect: number; existingVendor: number; error: number; phoneDamaged: number; willImport: number }
+export interface ImportSummary { total: number; new: number; matchesListing: number; possibleMatch: number; duplicateFile: number; duplicateProspect: number; existingVendor: number; error: number; phoneDamaged: number; genericPhoneRows?: number; doneRows?: number; willImport: number }
 export type ImportPreview =
   | { needsMapping: true; headers: string[]; suggestedMapping: ImportMapping; message: string }
-  | { needsMapping: false; batchId: number; headers: string[]; mapping: ImportMapping; suggestedMapping: ImportMapping; teamId: number | null; summary: ImportSummary; sample: ImportRowLabel[]; issues: ImportRowLabel[] }
+  | { needsMapping: false; batchId: number; importMode?: "call_list" | "done_sheet"; headers: string[]; mapping: ImportMapping; suggestedMapping: ImportMapping; teamId: number | null; summary: ImportSummary; sample: ImportRowLabel[]; issues: ImportRowLabel[] }
 export interface ImportBatchRow {
   id: number; fileName: string | null; status: "previewed" | "committed" | "discarded"; totalRows: number; newRows: number; duplicateRows: number; matchedRows: number
   reviewRows: number; errorRows: number; committedRows: number; createdAt: string; committedAt: string | null; team?: { id: number; name: string } | null
@@ -55,7 +60,7 @@ export interface ImportBatchRow {
 }
 
 export interface ProspectQuery {
-  view?: ProspectView; q?: string; status?: string; cityId?: number | string; vendorType?: string; owner?: string; teamId?: number; batchId?: number
+  view?: ProspectView; q?: string; status?: string; usesGeneric?: "true" | "false"; cityId?: number | string; vendorType?: string; owner?: string; teamId?: number; batchId?: number
   sort?: string; dir?: "asc" | "desc"; page?: number; pageSize?: number
 }
 
@@ -65,8 +70,9 @@ export const prospectsApi = {
   facets: (): Promise<ProspectFacets> => unwrap(api.get(`${BASE}/prospects/facets`)),
   get: (id: number): Promise<ProspectDetail> => unwrap(api.get(`${BASE}/prospects/${id}`)),
   create: (body: {
-    name: string; phone: string; whatsapp?: string; vendorType?: string; city?: string; area?: string; address?: string; email?: string; website?: string; mapsUrl?: string
-    contactPerson?: string; notes?: string; teamId?: number; sourceType?: string; assignToMe?: boolean; startOnboarding?: boolean
+    name: string; phone?: string; whatsapp?: string; vendorType?: string; cityId?: number; city?: string; area?: string; address?: string; email?: string; website?: string; mapsUrl?: string
+    contactPerson?: string; ownerName?: string; notes?: string; teamId?: number; sourceType?: string; assignToMe?: boolean; startOnboarding?: boolean
+    usesGenericPhone?: boolean; markDone?: boolean; price?: number | string; capacity?: number | string; description?: string
   }): Promise<{ prospect: ProspectFull; matchedBusinessId?: number | null }> => unwrap(api.post(`${BASE}/prospects`, body)),
   update: (id: number, body: Record<string, unknown>): Promise<{ prospect: ProspectFull }> => unwrap(api.patch(`${BASE}/prospects/${id}`, body)),
   next: (body?: { excludeId?: number; vendorType?: string; cityId?: number }): Promise<{ empty: boolean; id?: number; resumed?: boolean; leaseMinutes?: number; scheduledLater?: number; needsReview?: number }> =>
@@ -97,9 +103,9 @@ export const reportsApi = {
 export const importsApi = {
   preview: (body: {
     fileName?: string; headers: string[]; rows: string[][]; mapping?: ImportMapping; teamId?: number; cityId?: number
-    defaultVendorType?: string; sourceType?: string; replaceBatchId?: number
+    defaultVendorType?: string; sourceType?: string; importMode?: "call_list" | "done_sheet"; allowGenericFallback?: boolean; replaceBatchId?: number
   }): Promise<ImportPreview> => unwrap(api.post(`${BASE}/imports/preview`, body)),
-  commit: (id: number, assignTo?: "pool" | "me" | number): Promise<{ batchId: number; created: number; skippedAsDuplicate: number }> => unwrap(api.post(`${BASE}/imports/${id}/commit`, { assignTo })),
+  commit: (id: number, assignTo?: "pool" | "me" | number): Promise<{ batchId: number; created: number; doneCount?: number; importMode?: string; skippedAsDuplicate: number }> => unwrap(api.post(`${BASE}/imports/${id}/commit`, { assignTo })),
   discard: (id: number): Promise<{ batchId: number }> => unwrap(api.delete(`${BASE}/imports/${id}`)),
   list: (): Promise<{ batches: ImportBatchRow[] }> => unwrap(api.get(`${BASE}/imports`)),
 }

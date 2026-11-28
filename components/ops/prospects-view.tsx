@@ -15,15 +15,16 @@ import { prospectsApi, type ProspectQuery, type ProspectRow, type ProspectView }
 import { VENDOR_TYPES } from "@/lib/vendor-types"
 
 const TABS: { value: ProspectView; label: string; perm?: string | string[] }[] = [
-  { value: "mine", label: "My queue" },
-  { value: "callbacks", label: "Callbacks due" },
-  { value: "never", label: "Never called" },
+  { value: "all", label: "All Vendors" },
+  { value: "done", label: "Done (Saved)" },
+  { value: "generic", label: "Generic # (0327...)" },
+  { value: "mine", label: "My Queue" },
+  { value: "callbacks", label: "Callbacks Due" },
+  { value: "never", label: "To Call" },
   { value: "interested", label: "Interested" },
-  { value: "claim_assist", label: "On Wedding Wala" },
-  { value: "stale", label: "Needs review", perm: "ops_prospect_reassign" },
-  { value: "upcoming", label: "Scheduled" },
+  { value: "claim_assist", label: "On Website" },
+  { value: "stale", label: "Needs Review", perm: "ops_prospect_reassign" },
   { value: "closed", label: "Closed" },
-  { value: "all", label: "All" },
 ]
 
 export function AddProspectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -35,43 +36,46 @@ export function AddProspectModal({ open, onClose }: { open: boolean; onClose: ()
   const vendorTeams = me.memberships.filter((m) => m.kind === "vendor_outreach")
   const allTeams = useQuery({ queryKey: ["ops", "teams"], queryFn: opsApi.teams, enabled: open && me.scope.all })
   const teamOptions = me.scope.all ? (allTeams.data?.teams ?? []).filter((t) => t.kind === "vendor_outreach" && t.active).map((t) => ({ id: t.id, name: t.name })) : vendorTeams.map((t) => ({ id: t.teamId, name: t.teamName }))
-  const [f, setF] = useState({ name: "", phone: "", whatsapp: "", sameWa: true, vendorType: "Wedding venue", city: "", area: "", contactPerson: "", notes: "", teamId: "" })
+  const [f, setF] = useState({ name: "", phone: "", whatsapp: "", sameWa: false, usesGenericPhone: false, vendorType: "Wedding venue", city: "", area: "", contactPerson: "", notes: "", teamId: "" })
   const [dup, setDup] = useState<{ prospectId: number; name?: string } | null>(null)
-  const [mode, setMode] = useState<"queue" | "onboard">("onboard")
+  const [mode, setMode] = useState<"queue" | "workbench" | "done">("workbench")
   useEffect(() => {
     if (open) { setDup(null) }
     if (open && !f.teamId && teamOptions.length === 1) setF((s) => ({ ...s, teamId: String(teamOptions[0].id) }))
   }, [open, teamOptions.length]) // eslint-disable-line react-hooks/exhaustive-deps
-  const set = (k: Exclude<keyof typeof f, "sameWa">) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }))
+  const set = (k: Exclude<keyof typeof f, "sameWa" | "usesGenericPhone">) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }))
   const create = useMutation({
-    mutationFn: (startOnboarding: boolean) => {
-      setMode(startOnboarding ? "onboard" : "queue")
+    mutationFn: (actionMode: "queue" | "workbench" | "done") => {
+      setMode(actionMode)
+      const effectivePhone = f.usesGenericPhone ? (f.phone.trim() || "03274811220") : f.phone.trim()
       return prospectsApi.create({
         name: f.name,
-        phone: f.phone,
-        whatsapp: (f.sameWa ? f.phone : f.whatsapp) || undefined,
+        phone: effectivePhone,
+        whatsapp: (f.sameWa && !f.usesGenericPhone ? effectivePhone : f.whatsapp) || undefined,
+        usesGenericPhone: f.usesGenericPhone,
         vendorType: f.vendorType || undefined,
         city: f.city || undefined,
         area: f.area || undefined,
         contactPerson: f.contactPerson || undefined,
         notes: f.notes || undefined,
         teamId: f.teamId ? Number(f.teamId) : undefined,
-        sourceType: "manual",
+        sourceType: actionMode === "done" ? "done_sheet" : "manual",
         assignToMe: true,
-        startOnboarding,
+        markDone: actionMode === "done",
+        startOnboarding: actionMode === "workbench",
       })
     },
-    onSuccess: (r, startOnboarding) => {
+    onSuccess: (r, actionMode) => {
       qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
       qc.invalidateQueries({ queryKey: ["ops", "home-summary"] })
       qc.invalidateQueries({ queryKey: ["ops", "summary"] })
       onClose()
-      if (startOnboarding) {
-        toast({ title: "Vendor saved — opening call sheet", body: "Fill in hall/service details while speaking to them." })
-        router.push(`/ops/prospects/${r.prospect.id}/onboarding`)
+      if (actionMode === "done") {
+        toast({ title: "Saved in Done Vendors Sheet" })
+        router.push(`/ops/workbench/${r.prospect.id}`)
       } else {
-        toast({ title: "Vendor added to call list" })
-        router.push(`/ops/prospects/${r.prospect.id}`)
+        toast({ title: "Opening 1-Page Call & Vendor Form" })
+        router.push(`/ops/workbench/${r.prospect.id}`)
       }
     },
     onError: (e) => {
@@ -80,16 +84,17 @@ export function AddProspectModal({ open, onClose }: { open: boolean; onClose: ()
       toast({ title: "Couldn't add vendor", body: opsErrorMessage(e), tone: "bad" })
     },
   })
+  const canSubmit = !!f.name.trim() && (f.usesGenericPhone || !!f.phone.trim()) && !create.isPending
   return (
-    <Modal open={open} onClose={onClose} title="Add or Register New Vendor" description="Got a random vendor on the phone? Save & open their Call Sheet immediately to register them, or add to your call list for later."
+    <Modal open={open} onClose={onClose} title="Quick Add Vendor (Live Call)" description="Add with personal mobile OR WeddingWala's shared generic number (0327-4811220). Opens the 1-page form right away."
       footer={
         <>
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn loading={create.isPending && mode === "queue"} disabled={!f.name.trim() || !f.phone.trim() || create.isPending} onClick={() => create.mutate(false)}>
-            Save to Call List
+          <Btn loading={create.isPending && mode === "done"} disabled={!canSubmit} onClick={() => create.mutate("done")}>
+            Mark Done in Sheet
           </Btn>
-          <Btn variant="primary" loading={create.isPending && mode === "onboard"} disabled={!f.name.trim() || !f.phone.trim() || create.isPending} onClick={() => create.mutate(true)}>
-            Save &amp; Start Call Sheet &rarr;
+          <Btn variant="primary" loading={create.isPending && mode === "workbench"} disabled={!canSubmit} onClick={() => create.mutate("workbench")}>
+            Save &amp; Open Full Form &rarr;
           </Btn>
         </>
       }>
@@ -98,15 +103,31 @@ export function AddProspectModal({ open, onClose }: { open: boolean; onClose: ()
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <span>Already in the list{dup.name ? ` as “${dup.name}”` : ""}.</span>
             <span className="row" style={{ gap: 8 }}>
-              <Link href={`/ops/prospects/${dup.prospectId}`} className="btn btn-ghost sm" onClick={onClose}>Open Prospect</Link>
-              <Link href={`/ops/prospects/${dup.prospectId}/onboarding`} className="btn btn-primary sm" onClick={onClose}>Open Call Sheet &rarr;</Link>
+              <Link href={`/ops/workbench/${dup.prospectId}`} className="btn btn-primary sm" onClick={onClose}>Open 1-Page Form &rarr;</Link>
             </span>
           </div>
         </Notice>
       )}
       <Field label="Business name" htmlFor="ap-name" required><Input id="ap-name" value={f.name} onChange={set("name")} placeholder="e.g. Shahi Taj Marquee" /></Field>
+      <div style={{ padding: 10, borderRadius: 8, background: f.usesGenericPhone ? "var(--accent-wash)" : "var(--surface-2)", border: "1px solid var(--border)" }}>
+        <label className="check" style={{ fontWeight: 600 }}>
+          <input
+            type="checkbox"
+            checked={f.usesGenericPhone}
+            onChange={(e) => {
+              const checked = e.target.checked
+              setF((s) => ({
+                ...s,
+                usesGenericPhone: checked,
+                phone: checked ? (s.phone || "03274811220") : (s.phone === "03274811220" ? "" : s.phone),
+              }))
+            }}
+          />
+          Uses WeddingWala Generic Desk Number (0327-4811220) — safely allowed for multiple vendors
+        </label>
+      </div>
       <div className="form-grid">
-        <Field label="Phone" htmlFor="ap-phone" required><Input id="ap-phone" value={f.phone} onChange={set("phone")} placeholder="0300 1234567" inputMode="tel" /></Field>
+        <Field label="Phone" htmlFor="ap-phone" required={!f.usesGenericPhone}><Input id="ap-phone" value={f.phone} onChange={set("phone")} placeholder="03274811220 or 0300..." inputMode="tel" /></Field>
         <Field label="WhatsApp number" htmlFor="ap-wa" hint={<label className="check" style={{ marginTop: 2 }}><input type="checkbox" checked={f.sameWa} onChange={(e) => setF((s) => ({ ...s, sameWa: e.target.checked }))} />Same as phone</label>}>
           <Input id="ap-wa" value={f.sameWa ? f.phone : f.whatsapp} disabled={f.sameWa} onChange={set("whatsapp")} placeholder="0300 1234567" inputMode="tel" />
         </Field>
@@ -160,7 +181,7 @@ export function ProspectsView() {
   const toast = useOpsToast()
 
   const tabs = TABS.filter((t) => !t.perm || can(t.perm))
-  const defaultView: ProspectView = can("ops_prospect_call") ? "mine" : "all"
+  const defaultView: ProspectView = "all"
   const [view, setView] = useState<ProspectView>((sp?.get("view") as ProspectView) || defaultView)
   const [tabChosen, setTabChosen] = useState(() => !!sp?.get("view"))
   const [search, setSearch] = useState(sp?.get("q") ?? "")
@@ -230,12 +251,13 @@ export function ProspectsView() {
   return (
     <>
       <PageHead
-        title="Prospects"
-        sub="Vendors to call. Open one to log a call; open the call queue to be handed the next one."
+        title="My Vendor Sheet"
+        sub="Your complete vendor records (Done sheet, generic desk # vendors, and calling queue). Click any vendor to edit or publish live on one screen."
         actions={<>
-          {can("ops_export") && <Btn icon={<Download aria-hidden />} loading={exportCsv.isPending} onClick={() => exportCsv.mutate()}>Export CSV</Btn>}
-          {can(["ops_prospect_import", "ops_prospect_call"]) && <Btn variant="ghost" icon={<Plus aria-hidden />} onClick={() => setAdding(true)}>Add / Register Vendor</Btn>}
-          {can("ops_prospect_call") && <Link href="/ops/call" className="btn btn-primary">Start calling</Link>}
+          {can("ops_export") && <Btn icon={<Download aria-hidden />} loading={exportCsv.isPending} onClick={() => exportCsv.mutate()}>Export Excel/CSV</Btn>}
+          {can("ops_prospect_import") && <Link href="/ops/import?mode=done_sheet" className="btn btn-ghost">Upload Excel</Link>}
+          {can(["ops_prospect_import", "ops_prospect_call"]) && <Link href="/ops/workbench/new" className="btn btn-primary"><Plus aria-hidden size={15} />Live Call / Add Vendor</Link>}
+          {can("ops_prospect_call") && <Link href="/ops/call" className="btn btn-ghost">Auto-Call Next</Link>}
         </>}
       />
       {batchId && <div style={{ marginBottom: 12 }}><Notice tone="info">Showing only the prospects from import #{batchId}. <Link href="/ops/prospects" style={{ textDecoration: "underline" }}>Show all</Link></Notice></div>}
@@ -272,23 +294,39 @@ export function ProspectsView() {
                 <table className="tbl">
                   <thead><tr>
                     {lead && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all on this page" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
-                    <th>Business</th><th>Phone</th><th>Status</th><th className="r">Tries</th><th>Next</th><th>Owner</th>
+                    <th>Vendor &amp; Area</th><th>Phone</th><th>Rates &amp; Capacity</th><th>Status</th><th>Next / Owner</th><th />
                   </tr></thead>
                   <tbody>
                     {rows.map((r) => {
                       const { next, phone } = rowCells(r)
+                      const rateParts = [
+                        r.startingPricePkr != null ? `PKR ${Number(r.startingPricePkr).toLocaleString("en-PK")}` : null,
+                        r.capacity != null ? `${r.capacity} guests` : null,
+                      ].filter(Boolean)
                       return (
-                        <tr key={r.id} className="click" onClick={() => router.push(`/ops/prospects/${r.id}`)}>
+                        <tr key={r.id} className="click" onClick={() => router.push(`/ops/workbench/${r.id}`)}>
                           {lead && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
-                          <td style={{ minWidth: 240 }}>
-                            <div className="td-name"><Link href={`/ops/prospects/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.name}</Link> {r.matchKind === "phone" && <Status tone="acc">On Wedding Wala</Status>}{r.matchKind === "name_possible" && <Status tone="warn">Check match</Status>}</div>
+                          <td style={{ minWidth: 230 }}>
+                            <div className="td-name"><Link href={`/ops/workbench/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.name}</Link> {r.matchKind === "phone" && <Status tone="acc">On Website</Status>}{r.matchKind === "name_possible" && <Status tone="warn">Check match</Status>}</div>
                             <div className="td-sub">{[r.vendorType, r.cityName, r.area].filter(Boolean).join(" · ") || "—"}</div>
                           </td>
-                          <td className="nw num" onClick={(e) => e.stopPropagation()}>{phone ? <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>{fmtPhone(phone)}<PhoneActions phone={phone} compact /></span> : "—"}</td>
+                          <td className="nw num" onClick={(e) => e.stopPropagation()}>
+                            <div className="stack" style={{ gap: 2 }}>
+                              {phone ? <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>{fmtPhone(phone)}<PhoneActions phone={phone} compact /></span> : "—"}
+                              {r.usesGenericPhone && <span><Status tone="acc">Generic #</Status></span>}
+                            </div>
+                          </td>
+                          <td className="nw">
+                            {rateParts.length ? <span className="strong small num">{rateParts.join(" · ")}</span> : <span className="muted small">—</span>}
+                          </td>
                           <td><StatusBadge status={r.status} />{r.reviewReason && <> <Status tone="warn">Review</Status></>}</td>
-                          <td className="r num">{r.attemptCount}</td>
-                          <td className="nw">{r.nextActionAt ? <Status tone={next.due ? next.tone : "mut"}>{next.text}</Status> : <span className="muted">—</span>}</td>
-                          <td className="td-mut nw">{r.ownerName ?? <span className="muted">Pool</span>}</td>
+                          <td className="nw">
+                            <div className="small">{r.nextActionAt ? <Status tone={next.due ? next.tone : "mut"}>{next.text}</Status> : (r.doneAt ? "Saved" : "—")}</div>
+                            <div className="td-sub">{r.ownerName ?? "Pool"}</div>
+                          </td>
+                          <td className="r nw" onClick={(e) => e.stopPropagation()}>
+                            <Link href={`/ops/workbench/${r.id}`} className="btn btn-ghost sm">Open Form</Link>
+                          </td>
                         </tr>
                       )
                     })}
@@ -299,11 +337,14 @@ export function ProspectsView() {
                 {rows.map((r) => {
                   const { next, phone } = rowCells(r)
                   return (
-                    <div key={r.id} className="list-row click" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }} onClick={() => router.push(`/ops/prospects/${r.id}`)}>
+                    <div key={r.id} className="list-row click" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }} onClick={() => router.push(`/ops/workbench/${r.id}`)}>
                       <div className="row between"><div className="td-name">{r.name}</div><StatusBadge status={r.status} /></div>
                       <div className="td-sub">{[r.vendorType, r.cityName, r.area].filter(Boolean).join(" · ") || "—"}</div>
-                      <div className="row between" onClick={(e) => e.stopPropagation()}>{phone ? <span className="num">{fmtPhone(phone)}</span> : <span />}{phone && <PhoneActions phone={phone} compact />}</div>
-                      <div className="small muted">{r.attemptCount} tries{r.nextActionAt ? ` · next ${next.text}` : ""} · {r.ownerName ?? "Pool"}</div>
+                      <div className="row between" onClick={(e) => e.stopPropagation()}>
+                        <span className="num">{phone ? fmtPhone(phone) : ""} {r.usesGenericPhone && <Status tone="acc">Generic #</Status>}</span>
+                        {phone && <PhoneActions phone={phone} compact />}
+                      </div>
+                      <div className="small muted">{r.startingPricePkr ? `PKR ${Number(r.startingPricePkr).toLocaleString("en-PK")} · ` : ""}{r.attemptCount} tries{r.nextActionAt ? ` · next ${next.text}` : ""} · {r.ownerName ?? "Pool"}</div>
                     </div>
                   )
                 })}

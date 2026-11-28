@@ -191,6 +191,7 @@ export function OnboardingView({ prospectId }: { prospectId: number }) {
             <span aria-live="polite" style={{ fontSize: 12.5, color: "var(--ink-3)" }}>
               {saveState === "saving" ? "Saving…" : saveState === "saved" ? "All answers saved" : saveState === "error" ? "Not saved yet" : Object.keys(pending.current).length ? "Unsaved changes" : ""}
             </span>
+            <Link href={`/ops/workbench/${prospectId}`} className="btn btn-primary sm">Switch to 1-Page Call Form</Link>
             <Link href={`/ops/prospects/${prospectId}`} className="btn btn-ghost"><ArrowLeft size={15} />Prospect</Link>
           </>
         }

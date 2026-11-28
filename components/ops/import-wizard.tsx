@@ -4,9 +4,10 @@
 // The file is read in the BROWSER and only plain rows are sent; the server re-validates every cell and never parses a binary file.
 // Nothing becomes a prospect until "Add prospects" is pressed.
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, Download, FileSpreadsheet, Upload } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Download, Upload } from "lucide-react"
 
 import { useOps } from "@/components/ops/ops-shell"
 import { Btn, Card, Empty, ErrorState, Field, Kpi, Notice, PageHead, Select, SkelRows, Status, TabBar, fmtWhen, useOpsToast, type Tone } from "@/components/ops/ops-ui"
@@ -17,18 +18,25 @@ import { VENDOR_TYPES } from "@/lib/vendor-types"
 const MAX_ROWS = 5000
 const FIELDS: { key: ImportField; label: string; required?: boolean; hint?: string }[] = [
   { key: "name", label: "Business name", required: true },
-  { key: "phone", label: "Phone", required: true, hint: "The main number" },
+  { key: "phone", label: "Phone", hint: "Personal number OR WeddingWala generic 03274811220" },
   { key: "phone2", label: "Second phone" },
   { key: "whatsapp", label: "WhatsApp" },
   { key: "vendorType", label: "Category", hint: "e.g. Banquet hall, Photographer" },
   { key: "city", label: "City" },
-  { key: "area", label: "Area" },
+  { key: "area", label: "Area / Locality" },
+  { key: "contactPerson", label: "Owner / Contact person" },
+  { key: "price", label: "Starting price (PKR)" },
+  { key: "capacity", label: "Guest capacity" },
+  { key: "subType", label: "Venue / sub-types" },
+  { key: "packagesText", label: "Packages" },
+  { key: "menusText", label: "Menus" },
+  { key: "description", label: "Description" },
+  { key: "statusLabel", label: "Status (e.g. Done)" },
   { key: "address", label: "Address" },
   { key: "mapsUrl", label: "Google Maps link" },
   { key: "website", label: "Website" },
   { key: "email", label: "Email" },
-  { key: "contactPerson", label: "Contact person" },
-  { key: "notes", label: "Notes" },
+  { key: "notes", label: "Notes / Remarks" },
 ]
 
 const KIND_META: Record<ImportRowKind, { label: string; tone: Tone }> = {
@@ -135,33 +143,103 @@ const DEMO_SAMPLE_ROWS: string[][] = [
   ],
 ]
 
-async function downloadDemoFile(format: "xlsx" | "csv") {
+const DONE_DEMO_HEADERS = [
+  "Business Name",
+  "Category",
+  "City",
+  "Area",
+  "Owner Name",
+  "Phone",
+  "WhatsApp",
+  "Email",
+  "Starting Price",
+  "Capacity",
+  "Packages",
+  "Menus",
+  "Status",
+  "Notes",
+]
+
+const DONE_DEMO_ROWS: string[][] = [
+  [
+    "Al-Noor Grand Marquee",
+    "Wedding venue",
+    "Lahore",
+    "Johar Town",
+    "Chaudhary Tariq",
+    "03274811220",
+    "03001122334",
+    "",
+    "1500000",
+    "800",
+    "Gold: 1500000 (AC Hall, Stage, Sound)",
+    "Royal Menu: 2200 (Chicken Karahi, Biryani, Kheer)",
+    "Done",
+    "Spoke with owner; generic WeddingWala desk # saved safely",
+  ],
+  [
+    "Shalimar Lawn & Banquet",
+    "Wedding venue",
+    "Lahore",
+    "DHA Phase 5",
+    "Malik Imran",
+    "03274811220",
+    "",
+    "",
+    "950000",
+    "550",
+    "Basic Lawn: 950000 (Outdoor Lights, Seating)",
+    "BBQ Menu: 1950 (Tikka, Seekh Kabab, Pulao)",
+    "Done",
+    "Second vendor also sharing 03274811220 — both import cleanly",
+  ],
+  [
+    "Noor Bridal Salon & Makeup",
+    "Makeup artist",
+    "Karachi",
+    "Clifton",
+    "Sana Salman",
+    "03219876543",
+    "03219876543",
+    "sana@noorbridal.pk",
+    "65000",
+    "",
+    "Signature Bridal: 65000 (Hair, Jewelry setting)",
+    "",
+    "Done",
+    "Ready for photos upload",
+  ],
+]
+
+async function downloadDemoFile(format: "xlsx" | "csv", kind: "call_list" | "done_sheet" = "call_list") {
   const XLSX = await import("xlsx")
-  const aoa = [DEMO_HEADERS, ...DEMO_SAMPLE_ROWS]
+  const headers = kind === "done_sheet" ? DONE_DEMO_HEADERS : DEMO_HEADERS
+  const rows = kind === "done_sheet" ? DONE_DEMO_ROWS : DEMO_SAMPLE_ROWS
+  const baseName = kind === "done_sheet" ? "wedding-wala-done-vendors-demo" : "wedding-wala-vendors-demo-template"
+  const aoa = [headers, ...rows]
   if (format === "csv") {
     const csv = aoa.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\r\n")
     const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" })
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = "wedding-wala-vendors-demo-template.csv"
+    a.download = `${baseName}.csv`
     document.body.appendChild(a); a.click(); a.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 4000)
     return
   }
   const ws = XLSX.utils.aoa_to_sheet(aoa)
-  // Format Phone, WhatsApp & Phone 2 columns strictly as text so Excel never strips leading zeros or prints 3.00E+09
-  const textCols = [1, 5, 6]
-  for (let r = 1; r <= DEMO_SAMPLE_ROWS.length; r++) {
+  const textCols = kind === "done_sheet" ? [5, 6] : [1, 5, 6]
+  for (let r = 1; r <= rows.length; r++) {
     for (const c of textCols) {
       const ref = XLSX.utils.encode_cell({ r, c })
       if (ws[ref]) { ws[ref].t = "s"; ws[ref].z = "@" }
     }
   }
-  ws["!cols"] = DEMO_HEADERS.map((h) => ({ wch: Math.max(16, h.length + 4) }))
+  ws["!cols"] = headers.map((h) => ({ wch: Math.max(16, h.length + 4) }))
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, "Vendors")
-  XLSX.writeFile(wb, "wedding-wala-vendors-demo-template.xlsx")
+  XLSX.utils.book_append_sheet(wb, ws, kind === "done_sheet" ? "Done Vendors" : "Vendors")
+  XLSX.writeFile(wb, `${baseName}.xlsx`)
 }
 
 async function readSheet(file: File, sheetName?: string): Promise<Parsed> {
@@ -182,9 +260,11 @@ async function readSheet(file: File, sheetName?: string): Promise<Parsed> {
 
 export function ImportWizard() {
   const { me, can } = useOps()
+  const sp = useSearchParams()
   const qc = useQueryClient()
   const toast = useOpsToast()
   const fileInput = useRef<HTMLInputElement>(null)
+  const [importMode, setImportMode] = useState<"call_list" | "done_sheet">(() => (sp?.get("mode") === "done_sheet" ? "done_sheet" : "done_sheet"))
   const [step, setStep] = useState<Step>("setup")
   const [parsed, setParsed] = useState<Parsed | null>(null)
   const [teamId, setTeamId] = useState("")
@@ -195,10 +275,15 @@ export function ImportWizard() {
   const [needsMessage, setNeedsMessage] = useState<string | null>(null)
   const [preview, setPreview] = useState<PreviewOk | null>(null)
   const [listTab, setListTab] = useState<"import" | "skipped" | "errors">("import")
-  const [assign, setAssign] = useState("pool")
+  const [assign, setAssign] = useState("me")
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<{ batchId: number; created: number; skippedAsDuplicate: number } | null>(null)
+  const [result, setResult] = useState<{ batchId: number; created: number; doneCount?: number; skippedAsDuplicate: number } | null>(null)
+
+  useEffect(() => {
+    const m = sp?.get("mode")
+    if (m === "call_list" || m === "done_sheet") setImportMode(m)
+  }, [sp])
 
   const cities = useQuery({ queryKey: ["ops", "cities"], queryFn: opsApi.cities })
   const allTeams = useQuery({ queryKey: ["ops", "teams"], queryFn: opsApi.teams, enabled: me.scope.all || can("ops_prospect_reassign") })
@@ -215,11 +300,20 @@ export function ImportWizard() {
   }, [allTeams.data, teamId, me.user.id])
 
   const runPreview = async (p: Parsed, m?: ImportMapping, replace?: number) => {
-    setError(null); setBusy("Checking every row against your existing prospects and the marketplace…")
+    setError(null); setBusy("Checking every row (shared 0327-4811220 rows are preserved automatically)…")
     try {
       const res = await importsApi.preview({
-        fileName: p.fileName, headers: p.headers, rows: p.rows, mapping: m, teamId: teamId ? Number(teamId) : undefined, cityId: cityId ? Number(cityId) : undefined,
-        defaultVendorType: defaultType || undefined, sourceType, replaceBatchId: replace,
+        fileName: p.fileName,
+        headers: p.headers,
+        rows: p.rows,
+        mapping: m,
+        teamId: teamId ? Number(teamId) : undefined,
+        cityId: cityId ? Number(cityId) : undefined,
+        defaultVendorType: defaultType || undefined,
+        sourceType: importMode === "done_sheet" ? "done_sheet" : sourceType,
+        importMode,
+        allowGenericFallback: importMode === "done_sheet",
+        replaceBatchId: replace,
       })
       if (res.needsMapping) { setMapping(res.suggestedMapping); setNeedsMessage(res.message); setPreview(null); setStep("map"); return }
       setPreview(res); setMapping(res.mapping); setNeedsMessage(null); setListTab(res.summary.willImport ? "import" : res.summary.error ? "errors" : "skipped"); setStep("review")
@@ -259,8 +353,43 @@ export function ImportWizard() {
   /* ------------------------------ steps ------------------------------ */
 
   const setupCard = (
-    <Card title="1. Choose the sheet" sub="Excel or CSV. The first row must be the column names. Up to 5,000 vendors per file.">
+    <Card title="1. Choose What You Are Uploading" sub="Upload either your Done Vendors Excel sheet (saves into Done Vendors tab) OR a fresh Calling List. Up to 5,000 rows per file.">
       <div className="stack" style={{ gap: 18 }}>
+        <div className="grid2">
+          <button
+            type="button"
+            onClick={() => { setImportMode("done_sheet"); setAssign("me") }}
+            className="card click"
+            style={{
+              textAlign: "left", padding: 14, cursor: "pointer",
+              borderColor: importMode === "done_sheet" ? "var(--accent-line)" : undefined,
+              background: importMode === "done_sheet" ? "var(--accent-wash)" : undefined,
+            }}
+          >
+            <div className="row between" style={{ marginBottom: 4 }}>
+              <span className="td-name">Option A: My Done Vendors Excel Sheet</span>
+              {importMode === "done_sheet" && <Status tone="ok">Selected</Status>}
+            </div>
+            <div className="small muted">Keep completed vendors, rates, capacity, packages, menus &amp; shared 0327-4811220 rows inside Ops Tables!</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setImportMode("call_list"); setAssign("pool") }}
+            className="card click"
+            style={{
+              textAlign: "left", padding: 14, cursor: "pointer",
+              borderColor: importMode === "call_list" ? "var(--accent-line)" : undefined,
+              background: importMode === "call_list" ? "var(--accent-wash)" : undefined,
+            }}
+          >
+            <div className="row between" style={{ marginBottom: 4 }}>
+              <span className="td-name">Option B: Cold-Calling List (To Call)</span>
+              {importMode === "call_list" && <Status tone="ok">Selected</Status>}
+            </div>
+            <div className="small muted">Upload fresh numbers from Google Maps or referrals so the team can dial &amp; track callbacks.</div>
+          </button>
+        </div>
+
         <div className="form-grid">
           {(teamOptions.length > 1 || me.scope.all) && (
             <Field label="Which team is this sheet for?" htmlFor="im-team" required>
@@ -291,15 +420,15 @@ export function ImportWizard() {
         <div className="card" style={{ padding: 14, background: "var(--surface-2)" }}>
           <div className="row between" style={{ gap: 12, marginBottom: 10 }}>
             <div>
-              <div className="td-name">Need the right spreadsheet format?</div>
-              <div className="small muted">Download a ready demo file with sample Pakistani vendor rows and phone columns already locked as Text.</div>
+              <div className="td-name">Need a Sample Excel / CSV Format?</div>
+              <div className="small muted">Includes shared <code>03274811220</code> rows, prices, capacities &amp; packages — phone column pre-formatted as Text.</div>
             </div>
             <div className="row" style={{ gap: 8 }}>
-              <Btn size="sm" variant="primary" icon={<Download size={14} aria-hidden />} onClick={() => void downloadDemoFile("xlsx")}>
-                Download Demo Excel (.xlsx)
+              <Btn size="sm" variant="primary" icon={<Download size={14} aria-hidden />} onClick={() => void downloadDemoFile("xlsx", importMode)}>
+                Download {importMode === "done_sheet" ? "Done Sheet" : "Calling"} Demo (.xlsx)
               </Btn>
-              <Btn size="sm" icon={<Download size={14} aria-hidden />} onClick={() => void downloadDemoFile("csv")}>
-                Download Demo CSV
+              <Btn size="sm" icon={<Download size={14} aria-hidden />} onClick={() => void downloadDemoFile("csv", importMode)}>
+                Download CSV
               </Btn>
             </div>
           </div>
@@ -369,7 +498,7 @@ export function ImportWizard() {
           </tbody>
         </table></div>
         <div className="row">
-          <Btn variant="primary" loading={!!busy} disabled={mapping.name == null || (mapping.phone == null && mapping.phone2 == null && mapping.whatsapp == null)} onClick={() => runPreview(parsed, mapping, preview?.batchId)}>Check this file</Btn>
+          <Btn variant="primary" loading={!!busy} disabled={mapping.name == null || (importMode !== "done_sheet" && mapping.phone == null && mapping.phone2 == null && mapping.whatsapp == null)} onClick={() => runPreview(parsed, mapping, preview?.batchId)}>Check this file</Btn>
           <Btn onClick={reset}>Start over</Btn>
         </div>
       </div>
@@ -384,11 +513,11 @@ export function ImportWizard() {
     <div className="stack">
       <div className="kpis">
         <Kpi label="Will be added" value={s.willImport.toLocaleString()} note={`of ${s.total.toLocaleString()} rows`} />
-        <Kpi label="New vendors" value={s.new.toLocaleString()} />
-        <Kpi label="Already on Wedding Wala" value={s.matchesListing.toLocaleString()} note="Unclaimed listings: high priority" />
-        <Kpi label="Check: similar name" value={s.possibleMatch.toLocaleString()} note="Added, flagged for a human" />
-        <Kpi label="Skipped duplicates" value={skipped.toLocaleString()} note={`${s.duplicateFile} in file · ${s.duplicateProspect} known · ${s.existingVendor} live vendors`} />
-        <Kpi label="Cannot import" value={s.error.toLocaleString()} note={s.phoneDamaged ? `${s.phoneDamaged} have a damaged phone` : "No name or no phone"} />
+        <Kpi label={importMode === "done_sheet" ? "Saved as Done" : "New vendors"} value={(importMode === "done_sheet" ? (s.doneRows ?? s.willImport) : s.new).toLocaleString()} />
+        <Kpi label="Generic # preserved" value={(s.genericPhoneRows ?? 0).toLocaleString()} note="Shared 0327-4811220 allowed" />
+        <Kpi label="Already on website" value={s.matchesListing.toLocaleString()} note="Unclaimed listings linked" />
+        <Kpi label="Skipped duplicates" value={skipped.toLocaleString()} note={`${s.duplicateFile} same file · ${s.duplicateProspect} existing`} />
+        <Kpi label="Cannot import" value={s.error.toLocaleString()} note={s.phoneDamaged ? `${s.phoneDamaged} damaged phones` : "Missing name"} />
       </div>
       {s.phoneDamaged > 0 && <Notice tone="warn"><b>{s.phoneDamaged} phone number{s.phoneDamaged === 1 ? " was" : "s were"} damaged by Excel</b> (they look like 3.0E+09). Those rows are held back, because the real digits are gone. Format the phone column as Text, export again, and import just those rows.</Notice>}
       <Card title="3. Review" sub="Nothing has been added yet." actions={<Btn size="sm" onClick={() => setStep("map")}>Change columns</Btn>} flush>
@@ -445,9 +574,9 @@ export function ImportWizard() {
 
   const doneCard = result && (
     <Card>
-      <Empty icon={<FileSpreadsheet />} title={`${result.created.toLocaleString()} prospects added`}
-        action={<div className="row" style={{ justifyContent: "center" }}><Link className="btn btn-primary" href={`/ops/prospects?batch=${result.batchId}&view=all`}>See them</Link>{can("ops_prospect_call") && <Link className="btn btn-ghost" href="/ops/call">Start calling</Link>}<Btn onClick={reset}>Import another file</Btn></div>}>
-        {result.skippedAsDuplicate > 0 ? `${result.skippedAsDuplicate} were skipped because someone added the same number while you were reviewing.` : "Every importable row was added."}
+      <Empty icon={<CheckCircle2 />} title={`${result.created.toLocaleString()} vendor${result.created === 1 ? "" : "s"} saved${result.doneCount ? ` (${result.doneCount} Done)` : ""}`}
+        action={<div className="row" style={{ justifyContent: "center" }}><Link className="btn btn-primary" href={importMode === "done_sheet" ? "/ops/prospects?view=done" : `/ops/prospects?batch=${result.batchId}&view=all`}>{importMode === "done_sheet" ? "Open Done Vendors Sheet" : "See Imported Vendors"}</Link>{can("ops_prospect_call") && <Link className="btn btn-ghost" href="/ops/workbench/new">Open Live Call Form</Link>}<Btn onClick={reset}>Import another file</Btn></div>}>
+        {result.skippedAsDuplicate > 0 ? `${result.skippedAsDuplicate} were skipped because the personal number already existed.` : "Every row (including shared generic 0327-4811220 entries) was saved cleanly in Ops Tables."}
       </Empty>
     </Card>
   )

@@ -7,12 +7,13 @@ import { Status, useOpsToast, type Tone } from "@/components/ops/ops-ui"
 import type { ProspectPhone, ProspectStatus } from "@/lib/api/ops-prospects"
 
 export const STATUS_META: Record<ProspectStatus, { label: string; tone: Tone }> = {
-  new: { label: "New", tone: "mut" },
+  new: { label: "To call", tone: "mut" },
   attempting: { label: "Trying", tone: "warn" },
   contacted: { label: "Spoke", tone: "info" },
   interested: { label: "Interested", tone: "acc" },
-  onboarding: { label: "Onboarding", tone: "info" },
-  live: { label: "Live", tone: "ok" },
+  onboarding: { label: "Draft website", tone: "info" },
+  done: { label: "Done (Saved)", tone: "ok" },
+  live: { label: "Live on site", tone: "ok" },
   not_interested: { label: "Not interested", tone: "mut" },
   invalid: { label: "Invalid", tone: "bad" },
   do_not_contact: { label: "Do not contact", tone: "bad" },

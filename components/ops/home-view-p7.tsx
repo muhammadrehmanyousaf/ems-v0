@@ -61,7 +61,7 @@ export function HomeViewP7() {
   const data = summaryQ.data
 
   const primaryAction = data?.canWorkVendors ? (
-    <Link href="/ops/call" className="btn btn-primary"><Headphones aria-hidden size={16} />Call Next Vendor</Link>
+    <Link href="/ops/workbench/new" className="btn btn-primary"><Plus aria-hidden size={16} />Live Call / Add Vendor</Link>
   ) : data?.canManageClients ? (
     <Link href="/ops/clients" className="btn btn-primary"><Contact aria-hidden size={16} />Open Clients</Link>
   ) : null
@@ -74,17 +74,17 @@ export function HomeViewP7() {
           data?.canManageClients && !data?.canWorkVendors
             ? "Client Team Guide: 1) Call couple -> 2) Search venue (e.g. Royal Palace) -> 3) Ask Vendor Team to check date -> 4) Set visit & book."
             : data?.canWorkVendors && !data?.canManageClients
-              ? "Vendor Team Guide: Check Client Requests from Iqra, update vendor packages/photos, and call new vendors."
+              ? "Simple Vendor Flow: Click 'Live Call / Add Vendor' while speaking on phone, upload your Done Excel sheet, or check Client Requests."
               : "Your daily shift screen across couples, vendors & wedding bookings."
         }
         actions={
           <div className="row">
             {can("ops_reports_all") && <Link href="/ops/reports" className="btn btn-primary"><BarChart3 aria-hidden size={15} />Analytics Control Tower</Link>}
-            {can(["ops_prospect_import", "ops_prospect_call"]) && <Btn icon={<Plus aria-hidden size={15} />} onClick={() => setAddingVendor(true)}>Register New Vendor</Btn>}
+            {can(["ops_prospect_import", "ops_prospect_call"]) && <Btn icon={<Plus aria-hidden size={15} />} onClick={() => setAddingVendor(true)}>Quick Popup</Btn>}
             {can("ops_vendor_search") && !can("ops_listing_edit_on_behalf") && (
               <Link href="/ops/vendors" className="btn btn-ghost"><Store aria-hidden size={15} />Check Vendors</Link>
             )}
-            {can("ops_listing_edit_on_behalf") && <Link href="/ops/find" className="btn btn-ghost"><Store aria-hidden size={15} />All Vendors</Link>}
+            {can("ops_listing_edit_on_behalf") && <Link href="/ops/find" className="btn btn-ghost"><Store aria-hidden size={15} />Website Directory</Link>}
             {data?.canSeeBookings && <Link href="/ops/bookings" className="btn btn-ghost"><CalendarCheck2 aria-hidden size={15} />Bookings</Link>}
             {!can("ops_reports_all") && primaryAction}
           </div>
@@ -149,9 +149,23 @@ export function HomeViewP7() {
             </div>
           )}
 
-          {/* Team A — Vendor Team KPIs */}
+          {/* Team A — Vendor Team KPIs & Easy Quick Start */}
           {data.canWorkVendors && data.teamA && (
             <div className="stack" style={{ gap: 10 }}>
+              <div className="card" style={{ padding: 14, background: "var(--accent-wash)", borderColor: "var(--accent-line)" }}>
+                <div className="row between" style={{ gap: 12 }}>
+                  <div>
+                    <div className="td-name">Vendor Desk — Quick Actions (Live Call &amp; Done Excel Sheets)</div>
+                    <div className="small muted">Fill everything on 1 screen during a call, upload your Done Vendors Excel sheet, or view shared desk-number vendors cleanly.</div>
+                  </div>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Link href="/ops/workbench/new" className="btn btn-primary sm"><Headphones size={14} aria-hidden />Live Call &amp; Add Vendor</Link>
+                    <Link href="/ops/prospects?view=done" className="btn btn-ghost sm">Done Vendors ({fmtNum(data.teamA.doneCount ?? 0)})</Link>
+                    {can("ops_prospect_import") && <Link href="/ops/import?mode=done_sheet" className="btn btn-ghost sm">Upload Done Excel</Link>}
+                    <Link href="/ops/call" className="btn btn-ghost sm">Auto-Call Queue</Link>
+                  </div>
+                </div>
+              </div>
               <div className="row between">
                 <div className="small strong muted" style={{ textTransform: "uppercase", letterSpacing: ".04em" }}>Vendor Team</div>
                 {data.teamA.readyToCall === 0 && (
@@ -170,21 +184,21 @@ export function HomeViewP7() {
                   <div className="k-v num">{fmtNum(data.teamA.assignmentsOpen)}</div>
                   <div className="k-n">Couples waiting for hall rate</div>
                 </Link>
+                <Link href="/ops/prospects?view=done" className="card kpi" style={{ display: "block" }}>
+                  <div className="k-l">Done Vendors (Saved)</div>
+                  <div className="k-v num">{fmtNum(data.teamA.doneCount ?? 0)}</div>
+                  <div className="k-n">{fmtNum(data.teamA.genericPhoneCount ?? 0)} on generic # (0327-4811220)</div>
+                </Link>
                 <Link href="/ops/call" className="card kpi" style={{ display: "block" }}>
-                  <div className="k-l">Vendors Ready to Call</div>
+                  <div className="k-l">Vendors to Call</div>
                   <div className="k-v num">{fmtNum(data.teamA.readyToCall)}</div>
-                  <div className="k-n">Next in vendor queue</div>
+                  <div className="k-n">Ready in calling queue</div>
                 </Link>
                 <Link href="/ops/tasks" className="card kpi" style={{ display: "block" }}>
-                  <div className="k-l">Callbacks Due</div>
-                  <div className="k-v num">{fmtNum(data.teamA.tasksDue)}</div>
-                  <div className="k-n">{data.teamA.tasksOverdue > 0 ? `${data.teamA.tasksOverdue} late` : `${data.teamA.tasksNext24h} in next 24h`}</div>
-                </Link>
-                <div className="card kpi">
-                  <div className="k-l">Vendor Calls Today</div>
-                  <div className="k-v num">{fmtNum(data.teamA.callsToday)}</div>
+                  <div className="k-l">Callbacks &amp; Calls Today</div>
+                  <div className="k-v num">{fmtNum(data.teamA.tasksDue)} / {fmtNum(data.teamA.callsToday)}</div>
                   <div className="k-n">{data.teamA.connectedToday} spoke · {data.teamA.interestedToday} interested</div>
-                </div>
+                </Link>
               </div>
             </div>
           )}
