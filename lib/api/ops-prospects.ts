@@ -112,6 +112,36 @@ export const reportsApi = {
   team: (days = 7): Promise<{ days: number; agents: TeamAgentRow[] }> => unwrap(api.get(`${BASE}/team-report`, { params: { days } })),
 }
 
+export interface ShadiyanaCategoryInfo {
+  key: string
+  label: string
+  vendorType: string
+  existingCount: number
+}
+
+export interface ShadiyanaPlan {
+  categories: ShadiyanaCategoryInfo[]
+  teamAgents: { id: number; fullName: string; email: string }[]
+  cloudinaryEnabled: boolean
+  defaultAssignTo: string
+}
+
+export interface ShadiyanaBatchResult {
+  category: string
+  vendorType: string
+  assignTo: string
+  totalDiscovered: number
+  offset: number
+  processed: number
+  created: number
+  enriched: number
+  skipped: number
+  errors: { slug: string; reason: string }[]
+  nextOffset: number
+  done: boolean
+  sampleNames: string[]
+}
+
 export const importsApi = {
   preview: (body: {
     fileName?: string; headers: string[]; rows: string[][]; mapping?: ImportMapping; teamId?: number; cityId?: number
@@ -120,4 +150,8 @@ export const importsApi = {
   commit: (id: number, assignTo?: "pool" | "me" | number): Promise<{ batchId: number; created: number; doneCount?: number; importMode?: string; skippedAsDuplicate: number }> => unwrap(api.post(`${BASE}/imports/${id}/commit`, { assignTo })),
   discard: (id: number): Promise<{ batchId: number }> => unwrap(api.delete(`${BASE}/imports/${id}`)),
   list: (): Promise<{ batches: ImportBatchRow[] }> => unwrap(api.get(`${BASE}/imports`)),
+  shadiyanaPlan: (): Promise<ShadiyanaPlan> => unwrap(api.get(`${BASE}/imports/shadiyana-sync/plan`)),
+  shadiyanaSync: (body: {
+    category: string; offset?: number; limit?: number; assignToEmail?: string; defaultStatus?: "done" | "new"; enrichExisting?: boolean; refreshDiscover?: boolean
+  }): Promise<ShadiyanaBatchResult> => unwrap(api.post(`${BASE}/imports/shadiyana-sync`, body)),
 }

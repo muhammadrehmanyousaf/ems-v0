@@ -7,12 +7,12 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, CheckCircle2, Download, Upload } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Download, RefreshCw, Upload } from "lucide-react"
 
 import { useOps } from "@/components/ops/ops-shell"
 import { Btn, Card, Empty, ErrorState, Field, Kpi, Notice, PageHead, Select, SkelRows, Status, TabBar, fmtWhen, useOpsToast, type Tone } from "@/components/ops/ops-ui"
 import { opsApi, opsErrorMessage } from "@/lib/api/ops"
-import { importsApi, type ImportField, type ImportMapping, type ImportRowKind, type ImportRowLabel } from "@/lib/api/ops-prospects"
+import { importsApi, type ImportField, type ImportMapping, type ImportRowKind, type ImportRowLabel, type ShadiyanaBatchResult } from "@/lib/api/ops-prospects"
 import { VENDOR_TYPES } from "@/lib/vendor-types"
 
 const MAX_ROWS = 5000
@@ -303,6 +303,66 @@ export function ImportWizard() {
   const cities = useQuery({ queryKey: ["ops", "cities"], queryFn: opsApi.cities })
   const allTeams = useQuery({ queryKey: ["ops", "teams"], queryFn: opsApi.teams, enabled: me.scope.all || can("ops_prospect_reassign") })
   const history = useQuery({ queryKey: ["ops", "imports"], queryFn: importsApi.list })
+  const shPlan = useQuery({ queryKey: ["ops", "shadiyana-plan"], queryFn: importsApi.shadiyanaPlan, staleTime: 60_000 })
+
+  const [syncCat, setSyncCat] = useState("all")
+  const [syncOwner, setSyncOwner] = useState("arshiya@weddingwala.pk")
+  const [syncStatus, setSyncStatus] = useState<"done" | "new">("done")
+  const [syncRunning, setSyncRunning] = useState(false)
+  const [syncLog, setSyncLog] = useState<{ label: string; created: number; enriched: number; skipped: number; errors: number; current: number; total: number } | null>(null)
+  const [syncSummary, setSyncSummary] = useState<{ created: number; enriched: number; skipped: number; errors: number } | null>(null)
+
+  const runShadiyanaSync = async () => {
+    const cats = syncCat === "all"
+      ? (shPlan.data?.categories ?? []).map((c) => c.key)
+      : [syncCat]
+    if (!cats.length) return
+    setSyncRunning(true)
+    setError(null)
+    setSyncSummary(null)
+    const totals = { created: 0, enriched: 0, skipped: 0, errors: 0 }
+    try {
+      for (const ck of cats) {
+        let offset = 0
+        let done = false
+        while (!done) {
+          const r: ShadiyanaBatchResult = await importsApi.shadiyanaSync({
+            category: ck,
+            offset,
+            limit: 20,
+            assignToEmail: syncOwner,
+            defaultStatus: syncStatus,
+            enrichExisting: true,
+            refreshDiscover: offset === 0,
+          })
+          totals.created += r.created
+          totals.enriched += r.enriched
+          totals.skipped += r.skipped
+          totals.errors += r.errors.length
+          offset = r.nextOffset
+          done = r.done || r.processed === 0
+          setSyncLog({
+            label: r.vendorType,
+            created: totals.created,
+            enriched: totals.enriched,
+            skipped: totals.skipped,
+            errors: totals.errors,
+            current: Math.min(offset, r.totalDiscovered),
+            total: r.totalDiscovered,
+          })
+        }
+      }
+      setSyncSummary(totals)
+      qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
+      qc.invalidateQueries({ queryKey: ["ops", "summary"] })
+      qc.invalidateQueries({ queryKey: ["ops", "shadiyana-plan"] })
+      toast({ title: "Catalog sync finished", body: `${totals.created} new added, ${totals.enriched} existing enriched (0 duplicates).` })
+    } catch (e) {
+      setError(opsErrorMessage(e))
+    } finally {
+      setSyncRunning(false)
+    }
+  }
 
   const teamOptions = useMemo(() => {
     if (me.scope.all) return (allTeams.data?.teams ?? []).filter((t) => t.kind === "vendor_outreach" && t.active).map((t) => ({ id: t.id, name: t.name }))
@@ -600,6 +660,50 @@ export function ImportWizard() {
     <>
       <PageHead title="Import vendors" sub="Turn a spreadsheet of vendors (from Google Maps research, for example) into a call list. Duplicates are found by phone number, never by name alone." />
       <div className="stack">
+        {step === "setup" && (
+          <Card
+            title="Auto-Sync Shadiyana &amp; Directory Catalog"
+            sub="Fetch full vendor profiles (photos, videos, menus, halls + prices, phones, facilities, Google Maps links) with zero duplicates, enriching existing rows cleanly."
+            actions={<Btn variant="primary" size="sm" icon={<RefreshCw size={14} />} loading={syncRunning} onClick={runShadiyanaSync}>{syncRunning ? "Syncing..." : "Sync Catalog Now"}</Btn>}
+          >
+            <div className="stack" style={{ gap: 14 }}>
+              <div className="form-grid">
+                <Field label="Categories to fetch" htmlFor="sh-cat">
+                  <Select id="sh-cat" value={syncCat} disabled={syncRunning} onChange={(e) => setSyncCat(e.target.value)}>
+                    <option value="all">All Shadiyana Categories (Venues, Photo, Makeup, Decor, Catering, etc.)</option>
+                    {(shPlan.data?.categories ?? []).map((c) => (
+                      <option key={c.key} value={c.key}>{c.label} ({c.existingCount} already in sheet)</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Assign newly discovered vendors to" htmlFor="sh-owner">
+                  <Select id="sh-owner" value={syncOwner} disabled={syncRunning} onChange={(e) => setSyncOwner(e.target.value)}>
+                    {(shPlan.data?.teamAgents ?? [{ id: 0, fullName: "Arshiya", email: "arshiya@weddingwala.pk" }]).map((a) => (
+                      <option key={a.email} value={a.email}>{a.fullName} ({a.email})</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Saved status in Sheet" htmlFor="sh-status">
+                  <Select id="sh-status" value={syncStatus} disabled={syncRunning} onChange={(e) => setSyncStatus(e.target.value as "done" | "new")}>
+                    <option value="done">Done (Saved) — full sheet ready under My Vendor Sheet</option>
+                    <option value="new">To Call Queue — ready for Auto-Call Next</option>
+                  </Select>
+                </Field>
+              </div>
+              {syncLog && syncRunning && (
+                <Notice tone="info">
+                  Syncing <strong>{syncLog.label}</strong> ({syncLog.current} / {syncLog.total}) — +{syncLog.created} new, ~{syncLog.enriched} enriched, {syncLog.skipped} unchanged
+                </Notice>
+              )}
+              {syncSummary && !syncRunning && (
+                <Notice tone="ok">
+                  Sync complete: <strong>{syncSummary.created}</strong> new vendors added for {syncOwner}, <strong>{syncSummary.enriched}</strong> existing rows enriched, <strong>{syncSummary.skipped}</strong> already up to date{syncSummary.errors ? `, ${syncSummary.errors} skipped with errors` : ""}.{" "}
+                  <Link href="/ops/prospects?view=done" className="btn btn-link sm" style={{ marginLeft: 6 }}>Open My Vendor Sheet</Link>
+                </Notice>
+              )}
+            </div>
+          </Card>
+        )}
         {busy && <Notice tone="info"><span className="row" style={{ flexWrap: "nowrap" }}><span className="spin" aria-hidden />{busy}</span></Notice>}
         {error && step !== "review" && <Notice tone="bad"><AlertTriangle size={0} aria-hidden />{error}</Notice>}
         {step === "setup" && setupCard}
