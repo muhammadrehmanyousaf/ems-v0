@@ -12,6 +12,8 @@ const BASE = "/api/v1/ops"
 
 export type WorkbenchAction = "save" | "done" | "callback" | "create_listing" | "publish"
 
+import type { ProspectMediaLink } from "@/lib/api/ops-prospects"
+
 export interface WorkbenchPayload {
   prospect: ProspectFull
   calls: CallLogRow[]
@@ -21,7 +23,7 @@ export interface WorkbenchPayload {
   sheet: Sheet
   draft: OnboardingDraft
   liveListing: ListingView | null
-  media: MediaList | null
+  media: (MediaList & { mediaLinks?: ProspectMediaLink[] }) | null
   genericPhone: { defaultPhone: string; keys: string[] }
 }
 
@@ -42,6 +44,8 @@ export interface WorkbenchSaveBody {
     whatsapp?: string
     usesGenericPhone?: boolean
     notes?: string | null
+    mediaLinks?: ProspectMediaLink[]
+    socialLinks?: { platform?: string; url: string }[]
   }
   sheetData?: SheetData
   call?: {
@@ -66,6 +70,8 @@ export interface WorkbenchSaveResult {
 }
 
 export const workbenchApi = {
+  sheetSchema: (vendorType?: string | null): Promise<{ vendorType: string | null; sheet: Sheet; supportedTypes: string[] }> =>
+    unwrap(api.get(`${BASE}/sheets`, { params: vendorType ? { vendorType } : undefined })),
   get: (prospectId: number): Promise<WorkbenchPayload> => unwrap(api.get(`${BASE}/prospects/${prospectId}/workbench`)),
   save: (prospectId: number, body: WorkbenchSaveBody): Promise<WorkbenchSaveResult> =>
     unwrap(api.put(`${BASE}/prospects/${prospectId}/workbench`, body)),

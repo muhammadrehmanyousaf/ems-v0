@@ -151,7 +151,12 @@ export function VendorSearchPanel({
 
   const add = useMutation({
     mutationFn: (ids: number[]) => shortlistApi.add(clientId!, ids),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["ops", "client", clientId] }); onShortlisted?.(); toast({ title: r.added ? `${r.added} venue added` : "Already on client's list" }); setPicked([]) },
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["ops", "client", clientId] })
+      onShortlisted?.()
+      toast({ title: r.added ? (r.attachedToAssignmentId ? `${r.added} venue added & sent to Vendor Team` : `${r.added} venue added`) : "Already on client's list" })
+      setPicked([])
+    },
     onError: (e) => { const d = opsErrorData<{ missing?: number[] }>(e); toast({ title: "Could not add", body: d?.code === "SHORTLIST_FULL" ? "Maximum 12 venues per client." : opsErrorMessage(e), tone: "bad" }) },
   })
 

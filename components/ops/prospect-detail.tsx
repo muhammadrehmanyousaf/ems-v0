@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowLeft, CheckCircle2, Pencil, Plus, RotateCcw, Store } from "lucide-react"
+import { ArrowLeft, CheckCircle2, Pencil, Plus, RotateCcw, Store, Trash2 } from "lucide-react"
 
 import { useOps } from "@/components/ops/ops-shell"
 import { DISPOSITION_LABEL, KIND_LABEL, PhoneActions, StatusBadge, dueLabel, fmtPhone } from "@/components/ops/prospect-bits"
@@ -240,6 +240,8 @@ export function ProspectDetailView({ id }: { id: number }) {
   const [reopening, setReopening] = useState(false)
   const [reopenNote, setReopenNote] = useState("")
   const [reviewNote, setReviewNote] = useState("")
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteReason, setDeleteReason] = useState("")
 
   const q = useQuery({ queryKey: ["ops", "prospect", id], queryFn: () => prospectsApi.get(id), staleTime: 0, refetchOnWindowFocus: false })
   const disp = useQuery({ queryKey: ["ops", "dispositions"], queryFn: opsApi.dispositions })
@@ -264,6 +266,16 @@ export function ProspectDetailView({ id }: { id: number }) {
   const reopen = useMutation({ mutationFn: () => prospectsApi.reopen(id, reopenNote), onSuccess: () => { setReopening(false); setReopenNote(""); refresh(); toast({ title: "Prospect reopened" }) }, onError: fail("Couldn't reopen") })
   const review = useMutation({ mutationFn: (decision: "retry" | "invalid" | "not_interested") => prospectsApi.review(id, decision, reviewNote || undefined), onSuccess: () => { setReviewNote(""); refresh(); toast({ title: "Decision saved" }) }, onError: fail("Couldn't save the decision") })
   const completeTask = useMutation({ mutationFn: (tid: number) => tasksApi.done(tid), onSuccess: refresh, onError: fail("Couldn't update the task") })
+  const delMut = useMutation({
+    mutationFn: () => prospectsApi.remove(id, deleteReason.trim() || undefined),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
+      qc.invalidateQueries({ queryKey: ["ops", "summary"] })
+      toast({ title: "Vendor deleted from sheet" })
+      router.push("/ops/prospects")
+    },
+    onError: fail("Couldn't delete"),
+  })
 
   const goNext = async () => {
     try {
@@ -297,6 +309,9 @@ export function ProspectDetailView({ id }: { id: number }) {
         actions={<>
           {can("ops_prospect_call") && <Link href={`/ops/workbench/${p.id}`} className="btn btn-primary"><Store size={15} aria-hidden />Open 1-Page Form</Link>}
           {can("ops_prospect_call") && <Btn icon={<Pencil aria-hidden />} onClick={() => setEditing(true)}>Edit details</Btn>}
+          {p.status !== "live" && can(["ops_prospect_call", "ops_prospect_import", "ops_prospect_reassign"]) && (
+            <Btn variant="danger" icon={<Trash2 aria-hidden />} onClick={() => setConfirmDelete(true)}>Delete</Btn>
+          )}
           {p.businessId
             ? <Link href={`/ops/listings/${p.businessId}`} className="btn btn-ghost"><Store size={15} aria-hidden />Open the listing</Link>
             : (can("ops_onboard_direct") || can("ops_takeover_listing")) && !CLOSED_BLOCKED.has(p.status) && (
@@ -410,6 +425,15 @@ export function ProspectDetailView({ id }: { id: number }) {
       <Modal open={reopening} onClose={() => setReopening(false)} title="Reopen this prospect?" description="It goes back to the calling queue. Say why, so the next person knows."
         footer={<><Btn onClick={() => setReopening(false)}>Cancel</Btn><Btn variant="primary" loading={reopen.isPending} disabled={reopenNote.trim().length < 3} onClick={() => reopen.mutate()}>Reopen</Btn></>}>
         <Field label="Reason" htmlFor="ro-note" required><Textarea id="ro-note" value={reopenNote} onChange={(e) => setReopenNote(e.target.value)} placeholder="e.g. the owner called us back and wants to be listed" /></Field>
+      </Modal>
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={`Delete "${p.name}"?`}
+        description={p.businessId ? `Note: this vendor also has a website listing (#${p.businessId}). Deleting removes only this sheet entry.` : "This removes the prospect from My Vendor Sheet and closes pending callbacks."}
+        footer={<><Btn onClick={() => setConfirmDelete(false)}>Cancel</Btn><Btn variant="danger" loading={delMut.isPending} onClick={() => delMut.mutate()}>Delete</Btn></>}
+      >
+        <Field label="Reason (optional)" htmlFor="pd-del-r"><Input id="pd-del-r" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Duplicate or wrong vendor" /></Field>
       </Modal>
     </>
   )

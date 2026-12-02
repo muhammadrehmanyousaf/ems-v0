@@ -14,16 +14,24 @@ export type CallOutcome = "no_answer" | "busy" | "switched_off" | "wrong_number"
 export type CallChannel = "call" | "whatsapp" | "in_person"
 
 export interface ProspectPhone { raw: string; e164: string | null; key: string; kind: "mobile" | "landline" | "other"; label: string; status: "unknown" | "valid" | "wrong" | "dead" }
+export interface ProspectMediaLink { url: string; kind: "photo" | "video" | "reel" | "drive" | "social" | "website"; label?: string }
+export interface ProspectSubVenueRef { id: number; name: string; kind: string; comfortCapacity: number | null; basePricePkr: number | string | null; genderMode?: string; bookingMode?: string }
 export interface ProspectRow {
   id: number; name: string; vendorType: string | null; cityId: number | null; cityName: string | null; area: string | null
   status: ProspectStatus; disposition: string | null; reviewReason: string | null; ownerUserId: number | null; ownerName: string | null; teamId: number | null
   attemptCount: number; lastAttemptAt: string | null; nextActionAt: string | null; matchKind: string | null; matchedBusinessId: number | null; businessId?: number | null
   priority: number; sourceType: string; primaryPhoneKey: string | null; phones: ProspectPhone[]; lockedByUserId: number | null; lockedUntil: string | null; createdAt: string
   usesGenericPhone?: boolean; doneAt?: string | null; startingPricePkr?: number | null; capacity?: number | null; vendorSummary?: Record<string, unknown> | null
+  address?: string | null; email?: string | null; website?: string | null; mapsUrl?: string | null; contactPerson?: string | null; whatsapp?: string | null; notes?: string | null
+  socialLinks?: { platform?: string; url: string }[] | null
+  images?: string[]; videos?: string[]; brandLogo?: string | null; mediaLinks?: ProspectMediaLink[]
+  imagesCount?: number; videosCount?: number
 }
 export interface ProspectFull extends ProspectRow {
   address: string | null; mapsUrl: string | null; website: string | null; whatsapp?: string | null; email: string | null; contactPerson: string | null; notes: string | null
   placeId: string | null; cityText: string | null; teamName: string | null; batchFile: string | null; firstAttemptAt: string | null; lastContactedAt: string | null; businessId: number | null
+  draftData?: Record<string, unknown> | null
+  subVenues?: ProspectSubVenueRef[]
 }
 export interface CallLogRow { id: number; at: string; channel: CallChannel; outcome: CallOutcome; disposition: string; reason: string | null; note: string | null; phoneUsed: string | null; nextActionAt: string | null; statusFrom: string | null; statusTo: string | null; userId: number; agentName: string | null }
 export interface TaskRow {
@@ -41,7 +49,7 @@ export interface TeamAgentRow { userId: number; fullName: string; teamName: stri
 export type ImportField =
   | "name" | "vendorType" | "city" | "area" | "address" | "phone" | "phone2" | "whatsapp" | "email" | "website"
   | "mapsUrl" | "placeId" | "contactPerson" | "notes"
-  | "price" | "capacity" | "subType" | "packagesText" | "menusText" | "description" | "statusLabel"
+  | "price" | "capacity" | "subType" | "packagesText" | "menusText" | "hallsText" | "imagesText" | "videosText" | "description" | "statusLabel"
 export type ImportMapping = Partial<Record<ImportField, number>>
 export type ImportRowKind = "new" | "error" | "duplicate_file" | "duplicate_prospect" | "existing_vendor" | "matches_listing" | "possible_match"
 export interface ImportRowLabel {
@@ -84,6 +92,10 @@ export const prospectsApi = {
   reopen: (id: number, note: string): Promise<{ prospect: ProspectFull }> => unwrap(api.post(`${BASE}/prospects/${id}/reopen`, { note })),
   review: (id: number, decision: "retry" | "invalid" | "not_interested", note?: string): Promise<{ prospect: ProspectFull }> => unwrap(api.post(`${BASE}/prospects/${id}/review`, { decision, note })),
   reassign: (ids: number[], ownerUserId: number | null): Promise<{ moved: number; requested: number; notVisible: number }> => unwrap(api.post(`${BASE}/prospects/bulk-reassign`, { ids, ownerUserId })),
+  remove: (id: number, reason?: string): Promise<{ deleted: boolean; id: number; name: string }> =>
+    unwrap(api.delete(`${BASE}/prospects/${id}`, { data: reason ? { reason } : undefined })),
+  bulkRemove: (ids: number[], reason?: string): Promise<{ deleted: number; ids: number[]; requested: number; skippedLive: number; skippedNotAllowed: number; notVisible: number }> =>
+    unwrap(api.post(`${BASE}/prospects/bulk-delete`, { ids, reason })),
   exportCsv: async (params: ProspectQuery): Promise<Blob> => (await api.get(`${BASE}/prospects/export`, { params, responseType: "blob" })).data as Blob,
   syncDirectory: (body?: { includeImported?: boolean; city?: string; vendorType?: string; limit?: number }): Promise<{ created: number; skippedDup: number; scanned: number }> =>
     unwrap(api.post(`${BASE}/prospects/sync-directory`, body ?? {})),

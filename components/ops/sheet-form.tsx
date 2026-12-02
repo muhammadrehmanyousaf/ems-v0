@@ -34,7 +34,15 @@ export function stepMissing(fields: SheetField[], data: SheetData): string[] {
 
 interface Col { k: string; label: string; type: "text" | "number" | "lines"; placeholder?: string; wide?: boolean }
 const LISTS: Record<string, { add: string; cols: Col[]; blank: Record<string, unknown> }> = {
-  halls: { add: "Add a hall", cols: [{ k: "name", label: "Hall name", type: "text", placeholder: "Main hall", wide: true }, { k: "capacity", label: "Capacity", type: "number", placeholder: "500" }], blank: { name: "", capacity: "" } },
+  halls: {
+    add: "Add a hall",
+    cols: [
+      { k: "name", label: "Hall name", type: "text", placeholder: "Main hall", wide: true },
+      { k: "capacity", label: "Capacity", type: "number", placeholder: "500" },
+      { k: "price", label: "Price (PKR)", type: "number", placeholder: "500000" },
+    ],
+    blank: { name: "", capacity: "", price: "" },
+  },
   packages: { add: "Add a package", cols: [{ k: "name", label: "Package name", type: "text", placeholder: "Gold", wide: true }, { k: "price", label: "Price (PKR)", type: "number", placeholder: "2000000" }, { k: "features", label: "What is included", type: "text", placeholder: "Hall, stage, sound system", wide: true }], blank: { name: "", price: "", features: "" } },
   menus: { add: "Add a menu", cols: [{ k: "title", label: "Menu name", type: "text", placeholder: "Standard", wide: true }, { k: "price", label: "Price per head (PKR)", type: "number", placeholder: "1800" }, { k: "items", label: "Dishes (one per line)", type: "lines", wide: true }], blank: { title: "", price: "", items: [] } },
   socialLinks: { add: "Add a link", cols: [{ k: "platform", label: "Platform", type: "text", placeholder: "Instagram" }, { k: "url", label: "Link", type: "text", placeholder: "https://instagram.com/…", wide: true }], blank: { platform: "", url: "" } },

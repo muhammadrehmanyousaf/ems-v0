@@ -50,7 +50,10 @@ interface NavItem {
 const CALLERS = ["ops_prospect_call", "ops_prospect_view_team", "ops_prospect_view_all"]
 
 const CRUMB_OVERRIDES: [RegExp, string][] = [
+  [/^\/ops\/workbench\/new\/?$/, "Live Call & Add Vendor"],
+  [/^\/ops\/workbench\/\d+\/?$/, "Vendor Entry Form"],
   [/^\/ops\/prospects\/\d+\/onboarding\/?$/, "Vendor form"],
+  [/^\/ops\/prospects\/\d+\/?$/, "Vendor Record"],
   [/^\/ops\/listings\/\d+\/?$/, "Vendor listing"],
   [/^\/ops\/clients\/\d+\/?$/, "Couple file"],
   [/^\/ops\/assigned\/\d+\/?$/, "Client request"],

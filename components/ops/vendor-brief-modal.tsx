@@ -88,10 +88,10 @@ export function VendorBriefModal({
 
   const addShortlistMut = useMutation({
     mutationFn: (targetBid?: number) => shortlistApi.add(clientId!, [targetBid ?? activeId!]),
-    onSuccess: (_r, vars) => {
+    onSuccess: (r, vars) => {
       qc.invalidateQueries({ queryKey: ["ops", "client", clientId] })
       onShortlisted?.()
-      toast({ title: "Venue added to shortlist" })
+      toast({ title: r.attachedToAssignmentId ? "Venue added & sent to Vendor Team" : "Venue added to shortlist" })
       if (!vars || vars === activeId) onClose()
     },
     onError: (e) => toast({ title: "Could not add", body: opsErrorMessage(e), tone: "bad" }),
@@ -325,6 +325,26 @@ export function VendorBriefModal({
               {(v.amenities ?? []).slice(0, 8).map((a) => <span key={a} className="chip">{a}</span>)}
             </div>
           </div>
+
+          {/* Halls / Lawns & Per-Space Pricing */}
+          {Array.isArray(d.halls) && d.halls.length > 0 && (
+            <div className="card" style={{ padding: 14 }}>
+              <div className="td-name" style={{ marginBottom: 8 }}>Halls / Lawns ({d.halls.length})</div>
+              <div className="stack" style={{ gap: 8 }}>
+                {d.halls.map((h) => (
+                  <div key={h.id} className="row between" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                    <div>
+                      <span className="strong">{h.name}</span>
+                      {h.kind && <span className="small muted"> · {h.kind}</span>}
+                    </div>
+                    <div className="num strong" style={{ color: "var(--accent-ink)" }}>
+                      {[h.capacity ? `${h.capacity} guests` : null, h.price != null ? fmtPkr(h.price) : null].filter(Boolean).join(" · ") || "—"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Packages & Food Menus added by Rubab */}
           <div className="grid2">

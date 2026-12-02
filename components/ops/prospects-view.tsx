@@ -5,14 +5,270 @@ import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, Plus, Users } from "lucide-react"
+import { Download, Eye, ExternalLink, Image as ImageIcon, Plus, Trash2, Users, Video } from "lucide-react"
 
 import { useOps } from "@/components/ops/ops-shell"
 import { PhoneActions, StatusBadge, dueLabel, fmtPhone } from "@/components/ops/prospect-bits"
-import { Btn, Card, Empty, ErrorState, Field, Input, Modal, Notice, PageHead, Pager, SearchBox, Select, SkelRows, Status, TabBar, Textarea, useOpsToast } from "@/components/ops/ops-ui"
+import { Btn, Card, Empty, ErrorState, Field, Input, Modal, Notice, PageHead, Pager, SearchBox, Select, SkelRows, Status, TabBar, Textarea, fmtWhen, useOpsToast } from "@/components/ops/ops-ui"
 import { opsApi, opsErrorMessage } from "@/lib/api/ops"
 import { prospectsApi, type ProspectQuery, type ProspectRow, type ProspectView } from "@/lib/api/ops-prospects"
 import { VENDOR_TYPES } from "@/lib/vendor-types"
+
+const JUNK_DISH_RE = /^(detail[-_\s]*icon|icon[-_\s]*detail)$/i
+const SKIP_EXTRA_KEYS = new Set([
+  "name", "ownerName", "phoneNumber", "whatsappNumber", "email", "city", "subArea",
+  "officeAddress", "officeGoogleLink", "description", "minimumPrice", "maxCapacity",
+  "subBusinessType", "packages", "menus", "halls", "socialLinks",
+])
+
+function fmtPkrVal(raw: unknown): string {
+  if (raw === undefined || raw === null || raw === "") return "—"
+  const cleaned = String(raw).replace(/pkr|rs\.?|,/gi, "").trim()
+  const n = Number(cleaned)
+  if (!Number.isFinite(n)) return String(raw)
+  return `PKR ${n.toLocaleString("en-PK")}`
+}
+function cleanFeatureStr(raw: unknown): string {
+  const s = Array.isArray(raw) ? raw.map((x) => String(x || "")).join(", ") : String(raw || "")
+  return s
+    .replace(/\b(?:detail[-_\s]*icon|icon[-_\s]*detail|icon)\b/gi, ", ")
+    .replace(/\s*,(?!\d)/g, ", ")
+    .replace(/(?:,\s*){2,}/g, ", ")
+    .replace(/^(?:,\s*)+|(?:,\s*)+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function ProspectFactSheetModal({
+  prospectId,
+  onClose,
+  canDelete,
+  onDeleteRequest,
+}: {
+  prospectId: number | null
+  onClose: () => void
+  canDelete: boolean
+  onDeleteRequest: (p: { id: number; name: string; status: string; businessId?: number | null }) => void
+}) {
+  const q = useQuery({
+    queryKey: ["ops", "prospect", prospectId],
+    queryFn: () => prospectsApi.get(prospectId!),
+    enabled: prospectId !== null,
+    staleTime: 10_000,
+  })
+  const d = q.data
+  const p = d?.prospect
+  const sum = (p?.vendorSummary && typeof p.vendorSummary === "object" ? p.vendorSummary : {}) as Record<string, unknown>
+  const draft = (p?.draftData && typeof p.draftData === "object" ? p.draftData : {}) as Record<string, unknown>
+  const hallsRaw = Array.isArray(p?.subVenues) && p.subVenues.length
+    ? p.subVenues.map((s) => ({ name: s.name, capacity: s.comfortCapacity, price: s.basePricePkr }))
+    : Array.isArray(draft.halls) && draft.halls.length
+      ? (draft.halls as Record<string, unknown>[])
+      : Array.isArray(sum.halls)
+        ? (sum.halls as Record<string, unknown>[])
+        : []
+  const packagesRaw = Array.isArray(draft.packages) && draft.packages.length
+    ? (draft.packages as Record<string, unknown>[])
+    : Array.isArray(sum.packages)
+      ? (sum.packages as Record<string, unknown>[])
+      : []
+  const menusRaw = Array.isArray(draft.menus) && draft.menus.length
+    ? (draft.menus as Record<string, unknown>[])
+    : Array.isArray(sum.menus)
+      ? (sum.menus as Record<string, unknown>[])
+      : []
+  const images = Array.isArray(p?.images) && p.images.length ? p.images : (Array.isArray(sum.images) ? (sum.images as string[]) : [])
+  const videos = Array.isArray(p?.videos) ? p.videos : []
+  const mediaLinks = Array.isArray(p?.mediaLinks) && p.mediaLinks.length ? p.mediaLinks : (Array.isArray(sum.mediaLinks) ? (sum.mediaLinks as { url: string; kind: string; label?: string }[]) : [])
+  const extraPairs = Object.entries(draft).filter(([k, v]) => {
+    if (SKIP_EXTRA_KEYS.has(k)) return false
+    if (v === undefined || v === null || v === "") return false
+    if (Array.isArray(v) && v.length === 0) return false
+    return true
+  })
+
+  return (
+    <Modal
+      open={prospectId !== null}
+      onClose={onClose}
+      size="wide"
+      title={p ? `${p.name} — Complete Vendor Sheet` : "Loading vendor sheet…"}
+      description={p ? [p.vendorType, p.cityName, p.area].filter(Boolean).join(" · ") || "Complete stored vendor information" : undefined}
+      footer={
+        p ? (
+          <>
+            {canDelete && p.status !== "live" && (
+              <Btn variant="danger" icon={<Trash2 size={14} aria-hidden />} onClick={() => onDeleteRequest({ id: p.id, name: p.name, status: p.status, businessId: p.businessId })}>
+                Delete
+              </Btn>
+            )}
+            <Link href={`/ops/workbench/${p.id}`} className="btn btn-primary" onClick={onClose}>
+              Open Full Workbench Form
+            </Link>
+          </>
+        ) : <Btn onClick={onClose}>Close</Btn>
+      }
+    >
+      {q.isLoading ? (
+        <SkelRows rows={6} />
+      ) : q.isError || !p ? (
+        <ErrorState message={opsErrorMessage(q.error, "Could not load full vendor sheet.")} onRetry={() => q.refetch()} />
+      ) : (
+        <div className="stack" style={{ gap: 14 }}>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <StatusBadge status={p.status} />
+            {p.usesGenericPhone && <Status tone="acc">Generic # (0327-4811220)</Status>}
+            {p.startingPricePkr != null && <Status tone="ok">From {fmtPkrVal(p.startingPricePkr)}</Status>}
+            {p.capacity != null && <Status tone="info">{p.capacity} Guests</Status>}
+            <Status tone={images.length + videos.length + mediaLinks.length > 0 ? "ok" : "warn"}>
+              {images.length} photos · {videos.length} videos{mediaLinks.length ? ` · ${mediaLinks.length} links` : ""}
+            </Status>
+          </div>
+
+          <div className="grid2">
+            <div className="card" style={{ padding: 12 }}>
+              <div className="td-name" style={{ fontSize: 13, marginBottom: 6 }}>Contact &amp; Location</div>
+              <dl className="kv">
+                <dt>Owner / Contact</dt><dd>{p.contactPerson || String(draft.ownerName || "—")}</dd>
+                <dt>Phones</dt><dd>{p.phones.map((x) => x.raw).join(" / ") || "—"}</dd>
+                <dt>WhatsApp</dt><dd>{p.whatsapp || String(draft.whatsappNumber || "—")}</dd>
+                <dt>Email</dt><dd>{p.email || "—"}</dd>
+                <dt>Address</dt><dd>{p.address || String(draft.officeAddress || "—")}</dd>
+                {p.website && <><dt>Website</dt><dd><a href={p.website} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-ink)" }}>{p.website}</a></dd></>}
+                {p.mapsUrl && <><dt>Google Maps</dt><dd><a href={p.mapsUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-ink)" }}>Open map</a></dd></>}
+                {p.notes && <><dt>Notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{p.notes}</dd></>}
+              </dl>
+            </div>
+
+            <div className="card" style={{ padding: 12 }}>
+              <div className="td-name" style={{ fontSize: 13, marginBottom: 6 }}>Halls / Lawns ({hallsRaw.length})</div>
+              {hallsRaw.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>No individual halls/lawns entered yet.</p>
+              ) : (
+                <div className="stack" style={{ gap: 6 }}>
+                  {hallsRaw.map((h, i) => (
+                    <div key={i} className="row between" style={{ padding: "6px 8px", borderRadius: 6, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                      <span className="strong small">{String(h.name || `Hall ${i + 1}`)}</span>
+                      <span className="small num">
+                        {[
+                          h.capacity != null && h.capacity !== "" ? `${String(h.capacity)} guests` : null,
+                          h.price != null && h.price !== "" ? fmtPkrVal(h.price) : null,
+                        ].filter(Boolean).join(" · ") || "—"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Packages & Food Menus */}
+          <div className="grid2">
+            <div className="card" style={{ padding: 12 }}>
+              <div className="td-name" style={{ fontSize: 13, marginBottom: 6 }}>Packages ({packagesRaw.length})</div>
+              {packagesRaw.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>No packages added.</p>
+              ) : (
+                <div className="stack" style={{ gap: 6 }}>
+                  {packagesRaw.map((pk, i) => (
+                    <div key={i} style={{ paddingBottom: 6, borderBottom: "1px solid var(--border)" }}>
+                      <div className="row between">
+                        <span className="strong small">{String(pk.name || `Package ${i + 1}`)}</span>
+                        <span className="num strong small" style={{ color: "var(--accent-ink)" }}>{fmtPkrVal(pk.price)}</span>
+                      </div>
+                      {cleanFeatureStr(pk.features) ? <div className="small muted">{cleanFeatureStr(pk.features)}</div> : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ padding: 12 }}>
+              <div className="td-name" style={{ fontSize: 13, marginBottom: 6 }}>Menus ({menusRaw.length})</div>
+              {menusRaw.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>No menus added.</p>
+              ) : (
+                <div className="stack" style={{ gap: 6 }}>
+                  {menusRaw.map((mn, i) => {
+                    const dishes = (Array.isArray(mn.items) ? mn.items : [])
+                      .map((x) => String(x || "").trim())
+                      .filter((x) => x && !JUNK_DISH_RE.test(x))
+                    return (
+                      <div key={i} style={{ paddingBottom: 6, borderBottom: "1px solid var(--border)" }}>
+                        <div className="row between">
+                          <span className="strong small">{String(mn.title || mn.name || `Menu ${i + 1}`)}</span>
+                          <span className="num strong small" style={{ color: "var(--accent-ink)" }}>
+                            {mn.price !== "" && mn.price != null ? `${fmtPkrVal(mn.price)}/head` : "Price not set"}
+                          </span>
+                        </div>
+                        {dishes.length > 0 && <div className="small muted">{dishes.join(" · ")}</div>}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Media: Photos, Videos & Links */}
+          <div className="card" style={{ padding: 12 }}>
+            <div className="row between" style={{ marginBottom: 8 }}>
+              <span className="td-name" style={{ fontSize: 13 }}>Photos, Videos &amp; Media Links</span>
+              <Link href={`/ops/workbench/${p.id}`} className="btn btn-link sm" onClick={onClose}>Add / Upload Media</Link>
+            </div>
+            {images.length === 0 && videos.length === 0 && mediaLinks.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>No photos, videos, or media links attached yet. Open the Workbench Form to upload photos/videos or paste Drive/Reel URLs.</p>
+            ) : (
+              <div className="stack" style={{ gap: 10 }}>
+                {(images.length > 0 || videos.length > 0) && (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 8 }}>
+                    {images.map((u, i) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={u + i} src={u} alt={`Vendor photo ${i + 1}`} style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", borderRadius: 8, border: "1px solid var(--border)" }} />
+                    ))}
+                    {videos.map((u, i) => (
+                      <video key={u + i} src={u} controls preload="metadata" style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", borderRadius: 8, border: "1px solid var(--border)" }} />
+                    ))}
+                  </div>
+                )}
+                {mediaLinks.length > 0 && (
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    {mediaLinks.map((ml, idx) => (
+                      <a key={ml.url + idx} href={ml.url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost sm">
+                        {ml.kind}: {ml.label || ml.url.slice(0, 36)} <ExternalLink size={12} aria-hidden />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* All Remaining Category Variables & Facilities */}
+          {extraPairs.length > 0 && (
+            <div className="card" style={{ padding: 12 }}>
+              <div className="td-name" style={{ fontSize: 13, marginBottom: 6 }}>Facilities &amp; Category Variables ({extraPairs.length})</div>
+              <div className="chips">
+                {extraPairs.map(([k, v]) => (
+                  <span key={k} className="chip on">
+                    {k.replace(/([A-Z])/g, " $1").trim()}: {typeof v === "boolean" ? (v ? "Yes" : "No") : Array.isArray(v) ? v.join(", ") : String(v)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {d?.calls && d.calls.length > 0 && (
+            <div className="card" style={{ padding: 12 }}>
+              <div className="td-name" style={{ fontSize: 13, marginBottom: 6 }}>Latest Call Log ({d.calls.length})</div>
+              <div className="small muted">{d.calls[0].disposition} · {fmtWhen(d.calls[0].at)} — {d.calls[0].note || "No note"}</div>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  )
+}
 
 const TABS: { value: ProspectView; label: string; perm?: string | string[] }[] = [
   { value: "all", label: "All Vendors" },
@@ -193,6 +449,10 @@ export function ProspectsView() {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [adding, setAdding] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [inspectId, setInspectId] = useState<number | null>(null)
+  const [deletingOne, setDeletingOne] = useState<{ id: number; name: string; status: string; businessId?: number | null } | null>(null)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+  const [deleteReason, setDeleteReason] = useState("")
   const batchId = sp?.get("batch") ?? ""
 
   useEffect(() => { const t = window.setTimeout(() => { setQDebounced(search); setPage(1) }, 300); return () => window.clearTimeout(t) }, [search])
@@ -217,7 +477,43 @@ export function ProspectsView() {
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id))
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const lead = can("ops_prospect_reassign")
+  const canDeletePerm = can(["ops_prospect_call", "ops_prospect_import", "ops_prospect_reassign"])
+  const canSelectRows = lead || canDeletePerm
+  const canDeleteRow = (r: ProspectRow) => {
+    if (!canDeletePerm || r.status === "live") return false
+    if (lead || me.scope.all || can(["ops_prospect_view_team", "ops_prospect_view_all"])) return true
+    return !r.ownerUserId || r.ownerUserId === me.user.id
+  }
   const onView = (v: ProspectView) => { setTabChosen(true); setView(v); setPage(1); setSelected(new Set()) }
+
+  const deleteMut = useMutation({
+    mutationFn: () => prospectsApi.remove(deletingOne!.id, deleteReason.trim() || undefined),
+    onSuccess: () => {
+      const removedId = deletingOne!.id
+      setDeletingOne(null); setDeleteReason(""); setInspectId((cur) => (cur === removedId ? null : cur))
+      setSelected((s) => { const n = new Set(s); n.delete(removedId); return n })
+      qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
+      qc.invalidateQueries({ queryKey: ["ops", "summary"] })
+      qc.invalidateQueries({ queryKey: ["ops", "home-summary"] })
+      toast({ title: "Vendor deleted from My Vendor Sheet" })
+    },
+    onError: (e) => toast({ title: "Could not delete", body: opsErrorMessage(e), tone: "bad" }),
+  })
+
+  const bulkDeleteMut = useMutation({
+    mutationFn: () => prospectsApi.bulkRemove([...selected], deleteReason.trim() || undefined),
+    onSuccess: (r) => {
+      setBulkDeleteOpen(false); setDeleteReason(""); setSelected(new Set())
+      qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
+      qc.invalidateQueries({ queryKey: ["ops", "summary"] })
+      qc.invalidateQueries({ queryKey: ["ops", "home-summary"] })
+      toast({
+        title: `${r.deleted} vendor${r.deleted === 1 ? "" : "s"} deleted`,
+        body: r.skippedLive ? `${r.skippedLive} live vendor${r.skippedLive === 1 ? "" : "s"} were kept safely on website.` : undefined,
+      })
+    },
+    onError: (e) => toast({ title: "Could not delete selected", body: opsErrorMessage(e), tone: "bad" }),
+  })
 
   useEffect(() => {
     const cnt = counts.data?.counts
@@ -273,10 +569,14 @@ export function ProspectsView() {
         </div>
       </div>
 
-      {lead && selected.size > 0 && (
+      {canSelectRows && selected.size > 0 && (
         <div className="notice info" style={{ marginBottom: 12, alignItems: "center", justifyContent: "space-between" }}>
           <span><b>{selected.size}</b> selected</span>
-          <span className="row"><Btn size="sm" variant="primary" icon={<Users aria-hidden />} onClick={() => setMoving(true)}>Move to…</Btn><Btn size="sm" onClick={() => setSelected(new Set())}>Clear selection</Btn></span>
+          <span className="row">
+            {lead && <Btn size="sm" variant="primary" icon={<Users aria-hidden />} onClick={() => setMoving(true)}>Move to…</Btn>}
+            {canDeletePerm && <Btn size="sm" variant="danger" icon={<Trash2 size={14} aria-hidden />} onClick={() => { setDeleteReason(""); setBulkDeleteOpen(true) }}>Delete selected</Btn>}
+            <Btn size="sm" onClick={() => setSelected(new Set())}>Clear selection</Btn>
+          </span>
         </div>
       )}
 
@@ -293,31 +593,69 @@ export function ProspectsView() {
               <div className="tbl-wrap hide-sm">
                 <table className="tbl">
                   <thead><tr>
-                    {lead && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all on this page" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
-                    <th>Vendor &amp; Area</th><th>Phone</th><th>Rates &amp; Capacity</th><th>Status</th><th>Next / Owner</th><th />
+                    {canSelectRows && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all on this page" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} /></th>}
+                    <th>Vendor &amp; Details</th><th>Phone / Contact</th><th>Packages, Halls &amp; Media</th><th>Status</th><th>Next / Owner</th><th />
                   </tr></thead>
                   <tbody>
                     {rows.map((r) => {
                       const { next, phone } = rowCells(r)
+                      const sum = (r.vendorSummary && typeof r.vendorSummary === "object" ? r.vendorSummary : {}) as Record<string, unknown>
+                      const pkgCount = Number(sum.packagesCount || (Array.isArray(sum.packages) ? sum.packages.length : 0) || 0)
+                      const menuCount = Number(sum.menusCount || (Array.isArray(sum.menus) ? sum.menus.length : 0) || 0)
+                      const hallList = Array.isArray(sum.halls) ? (sum.halls as Record<string, unknown>[]) : []
+                      const hallCount = Number(sum.hallsCount || hallList.length || 0)
+                      const imgCount = Number(r.imagesCount ?? sum.imagesCount ?? (Array.isArray(r.images) ? r.images.length : 0) ?? 0)
+                      const vidCount = Number(r.videosCount ?? sum.videosCount ?? (Array.isArray(r.videos) ? r.videos.length : 0) ?? 0)
+                      const linkCount = Number((Array.isArray(r.mediaLinks) ? r.mediaLinks.length : 0) || sum.mediaLinksCount || 0)
+                      const facilities = Array.isArray(sum.facilities) ? (sum.facilities as string[]).slice(0, 3) : []
+                      const thumbUrl = (Array.isArray(r.images) && r.images[0]) || (Array.isArray(sum.images) && (sum.images as string[])[0]) || null
                       const rateParts = [
                         r.startingPricePkr != null ? `PKR ${Number(r.startingPricePkr).toLocaleString("en-PK")}` : null,
                         r.capacity != null ? `${r.capacity} guests` : null,
                       ].filter(Boolean)
+                      const hallPreview = hallList.length
+                        ? hallList.slice(0, 2).map((h) => `${String(h.name || "Hall")}${h.price ? ` (PKR ${Number(String(h.price).replace(/,/g, "")).toLocaleString("en-PK")})` : ""}`).join(", ")
+                        : null
                       return (
                         <tr key={r.id} className="click" onClick={() => router.push(`/ops/workbench/${r.id}`)}>
-                          {lead && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
+                          {canSelectRows && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
                           <td style={{ minWidth: 230 }}>
                             <div className="td-name"><Link href={`/ops/workbench/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.name}</Link> {r.matchKind === "phone" && <Status tone="acc">On Website</Status>}{r.matchKind === "name_possible" && <Status tone="warn">Check match</Status>}</div>
                             <div className="td-sub">{[r.vendorType, r.cityName, r.area].filter(Boolean).join(" · ") || "—"}</div>
+                            {facilities.length > 0 && <div className="td-sub">{facilities.join(" · ")}</div>}
                           </td>
                           <td className="nw num" onClick={(e) => e.stopPropagation()}>
                             <div className="stack" style={{ gap: 2 }}>
                               {phone ? <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>{fmtPhone(phone)}<PhoneActions phone={phone} compact /></span> : "—"}
+                              {r.contactPerson && <div className="td-sub">{r.contactPerson}</div>}
                               {r.usesGenericPhone && <span><Status tone="acc">Generic #</Status></span>}
                             </div>
                           </td>
-                          <td className="nw">
-                            {rateParts.length ? <span className="strong small num">{rateParts.join(" · ")}</span> : <span className="muted small">—</span>}
+                          <td style={{ minWidth: 210 }}>
+                            <div className="stack" style={{ gap: 4 }}>
+                              {rateParts.length ? <span className="strong small num">{rateParts.join(" · ")}</span> : <span className="muted small">Rate not set</span>}
+                              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                                {(pkgCount > 0 || menuCount > 0 || hallCount > 0) && (
+                                  <span className="small muted">
+                                    {[
+                                      pkgCount > 0 ? `${pkgCount} pkg` : null,
+                                      menuCount > 0 ? `${menuCount} menu` : null,
+                                      hallCount > 0 ? `${hallCount} hall${hallCount === 1 ? "" : "s"}` : null,
+                                    ].filter(Boolean).join(" · ")}
+                                  </span>
+                                )}
+                                <span className="row" style={{ gap: 4, fontSize: 11.5, color: imgCount + vidCount + linkCount > 0 ? "var(--ok, var(--accent-ink))" : "var(--ink-3)" }}>
+                                  {thumbUrl && (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={thumbUrl} alt="" style={{ width: 18, height: 18, objectFit: "cover", borderRadius: 4, border: "1px solid var(--border)" }} />
+                                  )}
+                                  <ImageIcon size={12} aria-hidden /> {imgCount}
+                                  <Video size={12} aria-hidden /> {vidCount}
+                                  {linkCount > 0 && <span>+{linkCount} link</span>}
+                                </span>
+                              </div>
+                              {hallPreview && <div className="td-sub" style={{ maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{hallPreview}</div>}
+                            </div>
                           </td>
                           <td><StatusBadge status={r.status} />{r.reviewReason && <> <Status tone="warn">Review</Status></>}</td>
                           <td className="nw">
@@ -325,7 +663,24 @@ export function ProspectsView() {
                             <div className="td-sub">{r.ownerName ?? "Pool"}</div>
                           </td>
                           <td className="r nw" onClick={(e) => e.stopPropagation()}>
-                            <Link href={`/ops/workbench/${r.id}`} className="btn btn-ghost sm">Open Form</Link>
+                            <div className="row" style={{ gap: 4, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                              <Btn size="sm" variant="ghost" icon={<Eye size={13} aria-hidden />} onClick={() => setInspectId(r.id)}>
+                                Sheet
+                              </Btn>
+                              <Link href={`/ops/workbench/${r.id}`} className="btn btn-ghost sm">Open Form</Link>
+                              {canDeleteRow(r) && (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${r.name}`}
+                                  title="Delete from My Vendor Sheet"
+                                  className="btn btn-ghost sm"
+                                  style={{ color: "var(--bad)", paddingInline: 8 }}
+                                  onClick={() => { setDeleteReason(""); setDeletingOne({ id: r.id, name: r.name, status: r.status, businessId: r.businessId }) }}
+                                >
+                                  <Trash2 size={14} aria-hidden />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       )
@@ -336,6 +691,8 @@ export function ProspectsView() {
               <div className="show-sm">
                 {rows.map((r) => {
                   const { next, phone } = rowCells(r)
+                  const imgCount = Number(r.imagesCount ?? 0)
+                  const vidCount = Number(r.videosCount ?? 0)
                   return (
                     <div key={r.id} className="list-row click" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }} onClick={() => router.push(`/ops/workbench/${r.id}`)}>
                       <div className="row between"><div className="td-name">{r.name}</div><StatusBadge status={r.status} /></div>
@@ -344,7 +701,17 @@ export function ProspectsView() {
                         <span className="num">{phone ? fmtPhone(phone) : ""} {r.usesGenericPhone && <Status tone="acc">Generic #</Status>}</span>
                         {phone && <PhoneActions phone={phone} compact />}
                       </div>
-                      <div className="small muted">{r.startingPricePkr ? `PKR ${Number(r.startingPricePkr).toLocaleString("en-PK")} · ` : ""}{r.attemptCount} tries{r.nextActionAt ? ` · next ${next.text}` : ""} · {r.ownerName ?? "Pool"}</div>
+                      <div className="row between" onClick={(e) => e.stopPropagation()}>
+                        <div className="small muted">{r.startingPricePkr ? `PKR ${Number(r.startingPricePkr).toLocaleString("en-PK")} · ` : ""}{imgCount} img · {vidCount} vid{r.nextActionAt ? ` · next ${next.text}` : ""} · {r.ownerName ?? "Pool"}</div>
+                        <div className="row" style={{ gap: 4 }}>
+                          <Btn size="sm" variant="ghost" onClick={() => setInspectId(r.id)}>Sheet</Btn>
+                          {canDeleteRow(r) && (
+                            <Btn size="sm" variant="ghost" style={{ color: "var(--bad)" }} aria-label={`Delete ${r.name}`} onClick={() => { setDeleteReason(""); setDeletingOne({ id: r.id, name: r.name, status: r.status, businessId: r.businessId }) }}>
+                              <Trash2 size={13} aria-hidden />
+                            </Btn>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )
                 })}
@@ -356,6 +723,44 @@ export function ProspectsView() {
 
       <AddProspectModal open={adding} onClose={() => setAdding(false)} />
       <ReassignModal open={moving} onClose={() => setMoving(false)} ids={[...selected]} onDone={() => { setSelected(new Set()); qc.invalidateQueries({ queryKey: ["ops", "prospects"] }) }} />
+      <ProspectFactSheetModal
+        prospectId={inspectId}
+        onClose={() => setInspectId(null)}
+        canDelete={canDeletePerm}
+        onDeleteRequest={(p) => { setDeleteReason(""); setDeletingOne(p) }}
+      />
+      <Modal
+        open={!!deletingOne}
+        onClose={() => setDeletingOne(null)}
+        title={`Delete "${deletingOne?.name ?? "vendor"}"?`}
+        description={
+          deletingOne?.businessId
+            ? `Note: this vendor has a website draft (#${deletingOne.businessId}). Deleting removes this row from My Vendor Sheet and keeps Website Vendors intact.`
+            : "This removes the vendor record from My Vendor Sheet and cancels any pending callbacks."
+        }
+        footer={<>
+          <Btn onClick={() => setDeletingOne(null)}>Cancel</Btn>
+          <Btn variant="danger" loading={deleteMut.isPending} onClick={() => deleteMut.mutate()}>Delete Vendor</Btn>
+        </>}
+      >
+        <Field label="Reason (optional)" htmlFor="p-del-reason">
+          <Input id="p-del-reason" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Duplicate row, test entry, wrong vendor" />
+        </Field>
+      </Modal>
+      <Modal
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        title={`Delete ${selected.size} selected prospect${selected.size === 1 ? "" : "s"}?`}
+        description="Selected rows will be removed from My Vendor Sheet. Any vendors already live on WeddingWala.pk are kept safely untouched."
+        footer={<>
+          <Btn onClick={() => setBulkDeleteOpen(false)}>Cancel</Btn>
+          <Btn variant="danger" loading={bulkDeleteMut.isPending} onClick={() => bulkDeleteMut.mutate()}>Delete {selected.size} Selected</Btn>
+        </>}
+      >
+        <Field label="Reason (optional)" htmlFor="p-bdel-reason">
+          <Input id="p-bdel-reason" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Cleaning up duplicate batch rows" />
+        </Field>
+      </Modal>
     </>
   )
 }

@@ -12,19 +12,20 @@ import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowLeft, Building2, CalendarClock, CheckCircle2, ChevronDown, ChevronUp,
-  ExternalLink, Globe, Headphones, KeyRound, MessageCircle, Phone, Plus, Save, ShieldCheck, Sparkles, Store, Trash2,
+  ExternalLink, Globe, KeyRound, MessageCircle, Phone, Plus, Save, ShieldCheck, Sparkles, Store, Trash2, UploadCloud,
 } from "lucide-react"
 
 import { MediaManager } from "@/components/ops/media-manager"
 import { useOps } from "@/components/ops/ops-shell"
 import {
-  Btn, Card, Check_, ErrorState, Field, IconBtn, Input, Notice, PageHead, Select, SkelRows, Status, Textarea,
+  Btn, Card, Check_, ErrorState, Field, IconBtn, Input, Modal, Notice, PageHead, Select, SkelRows, Status, Textarea,
   fmtWhen, useOpsToast,
 } from "@/components/ops/ops-ui"
 import { StatusBadge, dueLabel } from "@/components/ops/prospect-bits"
 import { SheetFields } from "@/components/ops/sheet-form"
 import { opsApi, opsErrorMessage } from "@/lib/api/ops"
-import { listingApi, opsErrorData, type GoLiveGap } from "@/lib/api/ops-onboarding"
+import { listingApi, opsErrorData, prospectMediaApi, type GoLiveGap } from "@/lib/api/ops-onboarding"
+import { prospectsApi, type ProspectMediaLink } from "@/lib/api/ops-prospects"
 import { workbenchApi, type WorkbenchAction, type WorkbenchPayload } from "@/lib/api/ops-workbench"
 import { VENDOR_TYPES } from "@/lib/vendor-types"
 
@@ -69,7 +70,40 @@ const GAP_PLAIN: Record<string, string> = {
 
 interface PkgRow { name: string; price: string; features: string }
 interface MenuRow { title: string; price: string; itemsText: string }
-interface HallRow { name: string; capacity: string }
+interface HallRow { id?: number; name: string; capacity: string; price: string }
+
+const JUNK_DISH_RE = /^(detail[-_\s]*icon|icon[-_\s]*detail)$/i
+function parsePkrStr(raw: unknown): string {
+  if (raw === undefined || raw === null || raw === "") return ""
+  if (typeof raw === "number") return Number.isFinite(raw) ? String(raw) : ""
+  const s = String(raw).replace(/(\d),(\d)/g, "$1$2").trim()
+  if (!s) return ""
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return s
+  const cur = /(?:pkr|rs\.?|rupees?)\s*(\d+(?:\.\d+)?)/i.exec(s)
+  if (cur) return cur[1]
+  const off = /\d+(?:\.\d+)?\s+off\s+(\d+(?:\.\d+)?)/i.exec(s)
+  if (off) return off[1]
+  const nums = [...s.matchAll(/(\d+(?:\.\d+)?)/g)].map((m) => m[1])
+  if (!nums.length) return ""
+  if (nums.length > 1 && Number(nums[0]) < 100 && nums.some((x) => Number(x) >= 100)) {
+    return nums.find((x) => Number(x) >= 100) || nums[0]
+  }
+  return nums[0]
+}
+function cleanPkgFeaturesStr(raw: unknown): string {
+  const s = Array.isArray(raw) ? raw.map((x) => String(x || "")).join(", ") : String(raw || "")
+  return s
+    .replace(/\b(?:detail[-_\s]*icon|icon[-_\s]*detail|icon)\b/gi, ", ")
+    .replace(/\s*,(?!\d)/g, ", ")
+    .replace(/(?:,\s*){2,}/g, ", ")
+    .replace(/^(?:,\s*)+|(?:,\s*)+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+function cleanDishLines(items: unknown): string {
+  const arr = Array.isArray(items) ? items : String(items || "").split(/\r?\n/)
+  return arr.map((x) => String(x || "").trim()).filter((x) => x && !JUNK_DISH_RE.test(x)).join("\n")
+}
 
 function toWaHref(raw: string): string | null {
   const d = raw.replace(/\D/g, "")
@@ -105,6 +139,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
   const [email, setEmail] = useState("")
   const [address, setAddress] = useState("")
   const [mapsUrl, setMapsUrl] = useState("")
+  const [website, setWebsite] = useState("")
   const [notes, setNotes] = useState("")
 
   // Rates, Capacity, Sub-type & Summary
@@ -117,9 +152,20 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
   const [menus, setMenus] = useState<MenuRow[]>([])
   const [halls, setHalls] = useState<HallRow[]>([])
 
+  // Media staging for brand new entries + External links + Delete state
+  const [stagedLinks, setStagedLinks] = useState<ProspectMediaLink[]>([])
+  const [newLinkUrl, setNewLinkUrl] = useState("")
+  const [newLinkKind, setNewLinkKind] = useState<ProspectMediaLink["kind"]>("photo")
+  const [newLinkLabel, setNewLinkLabel] = useState("")
+  const [stagedImages, setStagedImages] = useState<File[]>([])
+  const [stagedVideos, setStagedVideos] = useState<File[]>([])
+  const [stagedRights, setStagedRights] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteReason, setDeleteReason] = useState("")
+
   // Extra dynamic fields from sheet + call note / callback + consent
   const [extraData, setExtraData] = useState<Record<string, unknown>>({})
-  const [showExtras, setShowExtras] = useState(false)
+  const [showExtras, setShowExtras] = useState(true)
   const [callNote, setCallNote] = useState("")
   const [callbackAt, setCallbackAt] = useState("")
   const [consentAgreed, setConsentAgreed] = useState(false)
@@ -127,6 +173,13 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
   const [pwdLink, setPwdLink] = useState<string | null>(null)
   const [lastWarning, setLastWarning] = useState<{ message?: string; gaps?: string[] } | null>(null)
   const [initializedFor, setInitializedFor] = useState<number | "new" | null>(null)
+
+  const sheetSchemaQ = useQuery({
+    queryKey: ["ops", "sheet", vendorType],
+    queryFn: () => workbenchApi.sheetSchema(vendorType),
+    enabled: !!vendorType,
+    staleTime: 300_000,
+  })
 
   // Hydrate once per prospect load
   useEffect(() => {
@@ -160,6 +213,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
     setOwnerEmailDraft(p.email || String(d.email || ""))
     setAddress(p.address || String(d.officeAddress || ""))
     setMapsUrl(p.mapsUrl || String(d.officeGoogleLink || ""))
+    setWebsite(p.website || "")
     setNotes(p.notes || "")
     setStartingPrice(
       d.minimumPrice != null ? String(d.minimumPrice) : p.startingPricePkr != null ? String(Number(p.startingPricePkr)) : "",
@@ -172,55 +226,75 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
       Array.isArray(d.packages)
         ? (d.packages as Record<string, unknown>[]).map((pk) => ({
             name: String(pk.name || ""),
-            price: pk.price != null ? String(pk.price) : "",
-            features: Array.isArray(pk.features) ? (pk.features as string[]).join(", ") : String(pk.features || ""),
+            price: parsePkrStr(pk.price),
+            features: cleanPkgFeaturesStr(pk.features),
           }))
         : [],
     )
     setMenus(
       Array.isArray(d.menus)
         ? (d.menus as Record<string, unknown>[]).map((mn) => ({
-            title: String(mn.title || ""),
-            price: mn.price != null ? String(mn.price) : "",
-            itemsText: Array.isArray(mn.items) ? (mn.items as string[]).join("\n") : String(mn.items || ""),
+            title: String(mn.title || mn.name || ""),
+            price: parsePkrStr(mn.price ?? mn.pricePerHead),
+            itemsText: cleanDishLines(mn.items),
           }))
         : [],
     )
     setHalls(
       Array.isArray(d.halls)
         ? (d.halls as Record<string, unknown>[]).map((hl) => ({
+            ...(hl.id ? { id: Number(hl.id) } : {}),
             name: String(hl.name || ""),
-            capacity: hl.capacity != null ? String(hl.capacity) : "",
+            capacity: parsePkrStr(hl.capacity ?? hl.comfortCapacity),
+            price: parsePkrStr(hl.price ?? hl.basePricePkr),
           }))
         : [],
     )
+    setStagedLinks(Array.isArray(wb.media?.mediaLinks) ? wb.media.mediaLinks : Array.isArray(p.mediaLinks) ? p.mediaLinks : [])
     setExtraData({ ...d })
     setConsentAgreed(!!wb.liveListing?.consents?.some((c) => c.kind !== "withdrawn"))
   }
 
   const cities = (citiesQ.data?.cities ?? []).filter((c) => c.active)
+  const activeSheet = (vendorType && vendorType === wbQ.data?.sheet?.type ? wbQ.data.sheet : null) ?? sheetSchemaQ.data?.sheet ?? wbQ.data?.sheet ?? null
   const extraSteps = useMemo(() => {
-    const steps = wbQ.data?.sheet?.steps ?? []
+    const steps = activeSheet?.steps ?? []
     return steps
       .map((st) => ({ ...st, fields: st.fields.filter((f) => !CORE_KEYS.has(f.key) && !f.destination.startsWith("list.")) }))
       .filter((st) => st.fields.length > 0)
-  }, [wbQ.data?.sheet])
+  }, [activeSheet])
 
   function buildPayload(action: WorkbenchAction) {
     const cityObj = cities.find((c) => String(c.id) === cityId)
     const cleanPackages = packages
       .filter((p) => p.name.trim())
-      .map((p) => ({ name: p.name.trim(), price: p.price ? Number(p.price.replace(/,/g, "")) || p.price : "", features: p.features.trim() }))
+      .map((p) => {
+        const parsed = parsePkrStr(p.price)
+        return {
+          name: p.name.trim(),
+          price: parsed !== "" ? Number(parsed) : p.price.trim(),
+          features: cleanPkgFeaturesStr(p.features),
+        }
+      })
     const cleanMenus = menus
       .filter((m) => m.title.trim())
       .map((m) => ({
         title: m.title.trim(),
-        price: m.price ? Number(m.price.replace(/,/g, "")) || m.price : "",
-        items: m.itemsText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean),
+        price: m.price ? Number(parsePkrStr(m.price)) || m.price : "",
+        items: cleanDishLines(m.itemsText).split(/\r?\n/).filter(Boolean),
       }))
     const cleanHalls = halls
       .filter((h) => h.name.trim())
-      .map((h) => ({ name: h.name.trim(), capacity: h.capacity ? Number(h.capacity) || "" : "" }))
+      .map((h) => {
+        const capStr = parsePkrStr(h.capacity)
+        const priceStr = parsePkrStr(h.price)
+        return {
+          ...(h.id ? { id: h.id } : {}),
+          name: h.name.trim(),
+          capacity: capStr ? Number(capStr) || "" : "",
+          price: priceStr !== "" ? Number(priceStr) : "",
+        }
+      })
     const parsedSub = subTypes
       .split(",")
       .map((s) => s.trim())
@@ -260,12 +334,14 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
         area: area.trim() || null,
         address: address.trim() || null,
         mapsUrl: mapsUrl.trim() || null,
+        website: website.trim() || null,
         email: email.trim() || null,
         contactPerson: contactPerson.trim() || null,
         phone: usesGenericPhone ? (phone.trim() || GENERIC_DEFAULT) : phone.trim(),
         whatsapp: whatsapp.trim(),
         usesGenericPhone,
         notes: notes.trim() || null,
+        ...(isNew ? { mediaLinks: stagedLinks } : {}),
       },
       sheetData,
       call: (callNote.trim() || (action === "callback" && callbackAt))
@@ -288,11 +364,27 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
       if (!name.trim()) throw new Error("Please enter the vendor / business name first.")
       if (action === "callback" && !callbackAt) throw new Error("Choose callback date & time first.")
       const payload = buildPayload(action)
-      if (isNew) return workbenchApi.quickCreate(payload)
-      return workbenchApi.save(prospectId!, payload)
+      const res = isNew ? await workbenchApi.quickCreate(payload) : await workbenchApi.save(prospectId!, payload)
+      if (isNew && res.workbench.prospect.id && stagedRights && (stagedImages.length || stagedVideos.length)) {
+        try {
+          if (stagedImages.length) await prospectMediaApi.upload(res.workbench.prospect.id, stagedImages, "image", true)
+          if (stagedVideos.length) await prospectMediaApi.upload(res.workbench.prospect.id, stagedVideos, "video", true)
+          const freshWb = await workbenchApi.get(res.workbench.prospect.id).catch(() => null)
+          if (freshWb) res.workbench = freshWb
+        } catch (err) {
+          return { ...res, _mediaUploadErr: opsErrorMessage(err) }
+        }
+      }
+      return { ...res, _mediaUploadErr: null as string | null }
     },
     onSuccess: (res, action) => {
       setLastWarning(null)
+      if (isNew && (stagedImages.length || stagedVideos.length) && !res._mediaUploadErr) {
+        setStagedImages([]); setStagedVideos([]); setStagedRights(false)
+      }
+      if (res._mediaUploadErr) {
+        toast({ title: "Vendor saved, but media upload had an issue", body: res._mediaUploadErr, tone: "warn" })
+      }
       const wb = res.workbench
       hydrateFromPayload(wb)
       qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
@@ -331,6 +423,18 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
       const detail = data?.errors?.[0] ? `${data.errors[0].field}: ${data.errors[0].reason}` : opsErrorMessage(e)
       toast({ title: "Could not save", body: detail, tone: "bad" })
     },
+  })
+
+  const deleteMut = useMutation({
+    mutationFn: () => prospectsApi.remove(prospectId!, deleteReason.trim() || undefined),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ops", "prospects"] })
+      qc.invalidateQueries({ queryKey: ["ops", "summary"] })
+      qc.invalidateQueries({ queryKey: ["ops", "home-summary"] })
+      toast({ title: "Vendor removed from My Vendor Sheet" })
+      router.push("/ops/prospects")
+    },
+    onError: (e) => toast({ title: "Could not delete", body: opsErrorMessage(e), tone: "bad" }),
   })
 
   const attachEmailMut = useMutation({
@@ -388,6 +492,11 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
               </Link>
             )}
             <Link href={`/ops/prospects/${p.id}`} className="btn btn-link sm muted">Classic call view</Link>
+            {p.status !== "live" && can(["ops_prospect_call", "ops_prospect_import", "ops_prospect_reassign"]) && (
+              <Btn size="sm" variant="danger" icon={<Trash2 size={14} aria-hidden />} onClick={() => setConfirmDelete(true)}>
+                Delete
+              </Btn>
+            )}
           </div>
         )}
       </div>
@@ -519,9 +628,14 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
                 </Field>
               </div>
 
-              <Field label="Internal Remarks / Notes" htmlFor="wb-notes">
-                <Textarea id="wb-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything helpful from the call (commission terms, busy dates, manager attitude…)" />
-              </Field>
+              <div className="grid2">
+                <Field label="Website / Portfolio URL" htmlFor="wb-web">
+                  <Input id="wb-web" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://vendorwebsite.pk" inputMode="url" />
+                </Field>
+                <Field label="Internal Remarks / Notes" htmlFor="wb-notes">
+                  <Textarea id="wb-notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Commission terms, busy dates, manager attitude…" />
+                </Field>
+              </div>
             </div>
           </Card>
 
@@ -610,16 +724,17 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
                 <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
                   <div className="row between" style={{ marginBottom: 8 }}>
                     <span className="lbl" style={{ margin: 0 }}>Halls / Lawns ({halls.length})</span>
-                    <Btn size="sm" icon={<Plus size={14} />} onClick={() => setHalls((prev) => [...prev, { name: "", capacity: "" }])}>
+                    <Btn size="sm" icon={<Plus size={14} />} onClick={() => setHalls((prev) => [...prev, { name: "", capacity: "", price: "" }])}>
                       Add Hall
                     </Btn>
                   </div>
                   {halls.length > 0 && (
                     <div className="stack" style={{ gap: 8 }}>
                       {halls.map((hl, idx) => (
-                        <div key={idx} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 160px auto", alignItems: "end", padding: 10, borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                        <div key={idx} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 120px 150px auto", alignItems: "end", padding: 10, borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
                           <Field label="Hall / Lawn Name"><Input value={hl.name} onChange={(e) => setHalls((p2) => p2.map((x, i) => i === idx ? { ...x, name: e.target.value } : x))} placeholder="Main Marquee" /></Field>
                           <Field label="Guests"><Input inputMode="numeric" value={hl.capacity} onChange={(e) => setHalls((p2) => p2.map((x, i) => i === idx ? { ...x, capacity: e.target.value } : x))} placeholder="600" /></Field>
+                          <Field label="Price (PKR)"><Input inputMode="numeric" value={hl.price} onChange={(e) => setHalls((p2) => p2.map((x, i) => i === idx ? { ...x, price: e.target.value } : x))} placeholder="500000" /></Field>
                           <IconBtn label="Remove hall" onClick={() => setHalls((p2) => p2.filter((_, i) => i !== idx))}><Trash2 size={14} /></IconBtn>
                         </div>
                       ))}
@@ -630,14 +745,14 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
             </div>
           </Card>
 
-          {/* 3. EXPANDABLE EXTRA DETAILS */}
-          {!isNew && extraSteps.length > 0 && (
+          {/* 3. FACILITIES & CATEGORY VARIABLES (Always visible once a category is selected — even on new entry!) */}
+          {extraSteps.length > 0 ? (
             <Card
-              title="3. Facilities &amp; Extra Details (Optional)"
-              sub="Parking, AC, cancellation rules &amp; category specifics — open only if you need them."
+              title="3. Facilities &amp; Category Variables"
+              sub="Every variable for this vendor category (capacities, AC, parking, policies, specialty details). All optional — fill what the vendor shares."
               actions={
                 <Btn size="sm" icon={showExtras ? <ChevronUp size={14} /> : <ChevronDown size={14} />} onClick={() => setShowExtras((s) => !s)}>
-                  {showExtras ? "Hide Extra Fields" : `Show ${extraSteps.reduce((a, s) => a + s.fields.length, 0)} Extra Fields`}
+                  {showExtras ? "Collapse" : `Show ${extraSteps.reduce((a, s) => a + s.fields.length, 0)} Fields`}
                 </Btn>
               }
             >
@@ -651,9 +766,11 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
                   ))}
                 </div>
               ) : (
-                <p className="small muted" style={{ margin: 0 }}>Everything here is optional — you can save or mark Done without filling these.</p>
+                <p className="small muted" style={{ margin: 0 }}>Collapsed — click Show Fields to fill category facilities and policies.</p>
               )}
             </Card>
+          ) : (
+            <Card title="3. Facilities &amp; Category Variables" sub="Choose a Category in Section 1 above (Wedding venue, Photographer, Makeup artist, etc.) to unlock all category-specific fields, halls, and facilities." />
           )}
         </div>
 
@@ -745,15 +862,78 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
             </div>
           </Card>
 
-          {/* Inline Photos & Media Manager */}
-          {businessId && can("ops_media_upload") && (
-            <MediaManager
-              listingId={businessId}
-              businessName={name || "Vendor"}
-              ownerName={contactPerson || null}
-              ownerPhone={phone || null}
-              onChanged={() => qc.invalidateQueries({ queryKey: ["ops", "workbench", prospectId] })}
-            />
+          {/* Inline Photos, Videos & Media Links — ALWAYS available (even for Done-in-Ops vendors without a Website Listing!) */}
+          {can("ops_media_upload") && (
+            !isNew && p?.id ? (
+              <MediaManager
+                mode="prospect"
+                prospectId={p.id}
+                listingId={businessId ?? undefined}
+                businessName={name || p.name || "Vendor"}
+                ownerName={contactPerson || null}
+                ownerPhone={phone || null}
+                onChanged={() => qc.invalidateQueries({ queryKey: ["ops", "workbench", prospectId] })}
+              />
+            ) : (
+              <Card title="Photos, Videos &amp; Media Links" sub="Attach vendor photos/videos OR paste Instagram Reels, YouTube, or Google Drive links right on this call.">
+                <div className="stack" style={{ gap: 12 }}>
+                  <div className="grid2">
+                    <Field label={`Select Photos (${stagedImages.length} chosen)`} htmlFor="new-img-files">
+                      <label className="btn btn-ghost sm" style={{ justifyContent: "center", cursor: "pointer", width: "100%" }}>
+                        <UploadCloud size={14} aria-hidden />Choose Photos
+                        <input id="new-img-files" type="file" hidden multiple accept="image/jpeg,image/png,image/webp" onChange={(e) => setStagedImages(Array.from(e.target.files ?? []).slice(0, 10))} />
+                      </label>
+                    </Field>
+                    <Field label={`Select Videos (${stagedVideos.length} chosen)`} htmlFor="new-vid-files">
+                      <label className="btn btn-ghost sm" style={{ justifyContent: "center", cursor: "pointer", width: "100%" }}>
+                        <UploadCloud size={14} aria-hidden />Choose Videos
+                        <input id="new-vid-files" type="file" hidden multiple accept="video/mp4,video/quicktime,video/webm" onChange={(e) => setStagedVideos(Array.from(e.target.files ?? []).slice(0, 5))} />
+                      </label>
+                    </Field>
+                  </div>
+
+                  {(stagedImages.length > 0 || stagedVideos.length > 0) && (
+                    <Check_ checked={stagedRights} onChange={setStagedRights}>
+                      Vendor confirmed these photos/videos are theirs to show (uploaded automatically when you Save).
+                    </Check_>
+                  )}
+
+                  <div style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+                    <div className="lbl" style={{ marginBottom: 6 }}>Photo / Video / Reel / Drive URLs ({stagedLinks.length})</div>
+                    {stagedLinks.length > 0 && (
+                      <div className="stack" style={{ gap: 6, marginBottom: 8 }}>
+                        {stagedLinks.map((ml, idx) => (
+                          <div key={ml.url + idx} className="row between" style={{ padding: "6px 8px", borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)", gap: 6 }}>
+                            <span className="small" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              <b>{ml.kind}</b>: {ml.label || ml.url}
+                            </span>
+                            <IconBtn label="Remove link" onClick={() => setStagedLinks((prev) => prev.filter((_, i) => i !== idx))}><Trash2 size={13} /></IconBtn>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ display: "grid", gap: 6, gridTemplateColumns: "95px 1fr auto", alignItems: "end" }}>
+                      <Field label="Type" htmlFor="new-ml-k">
+                        <Select id="new-ml-k" value={newLinkKind} onChange={(e) => setNewLinkKind(e.target.value as ProspectMediaLink["kind"])}>
+                          <option value="photo">Photo</option>
+                          <option value="video">Video</option>
+                          <option value="reel">Reel</option>
+                          <option value="drive">Drive</option>
+                          <option value="social">Social</option>
+                        </Select>
+                      </Field>
+                      <Field label="Media URL" htmlFor="new-ml-u">
+                        <Input id="new-ml-u" value={newLinkUrl} onChange={(e) => setNewLinkUrl(e.target.value)} placeholder="https://instagram.com/... or drive.google.com/..." />
+                      </Field>
+                      <Btn size="sm" icon={<Plus size={14} />} disabled={!newLinkUrl.trim()} onClick={() => {
+                        setStagedLinks((prev) => [...prev, { url: newLinkUrl.trim(), kind: newLinkKind, ...(newLinkLabel.trim() ? { label: newLinkLabel.trim() } : {}) }])
+                        setNewLinkUrl(""); setNewLinkLabel("")
+                      }}>Add</Btn>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            )
           )}
 
           {/* Call History */}
@@ -801,6 +981,20 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
           </div>
         </div>
       </div>
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={`Delete "${name || p?.name || "vendor"}" from My Vendor Sheet?`}
+        description={p?.businessId ? `Note: this vendor also has a website listing (#${p.businessId}). Deleting here only removes this Sheet entry and keeps Website Vendors intact.` : "This removes the vendor record from My Vendor Sheet and cancels pending callbacks."}
+        footer={<>
+          <Btn onClick={() => setConfirmDelete(false)}>Cancel</Btn>
+          <Btn variant="danger" loading={deleteMut.isPending} onClick={() => deleteMut.mutate()}>Delete Vendor</Btn>
+        </>}
+      >
+        <Field label="Reason (optional)" htmlFor="wb-del-reason">
+          <Input id="wb-del-reason" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Duplicate entry, wrong vendor, test row" />
+        </Field>
+      </Modal>
     </>
   )
 }

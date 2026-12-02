@@ -80,7 +80,7 @@ export const listingApi = {
 
 export type MediaKind = "image" | "video" | "logo"
 export interface MediaLinkRow { id: number; expiresAt: string; revokedAt: string | null; uploadsCount: number; maxUploads: number; lastUsedAt: string | null; createdAt: string }
-export interface MediaList { images: string[]; videos: string[]; brandLogo: string | null; limits: { images: number; videos: number }; links: MediaLinkRow[] }
+export interface MediaList { images: string[]; videos: string[]; brandLogo: string | null; mediaLinks?: { url: string; kind: string; label?: string }[]; limits: { images: number; videos: number }; links: MediaLinkRow[] }
 export interface UploadOutcome { added: { url: string; kind: MediaKind }[]; failed: { name: string | null; reason: string }[] }
 export interface MediaLinkCreated { id: number; url: string; expiresAt: string; hours: number }
 
@@ -96,6 +96,20 @@ export const mediaApi = {
   remove: (id: number, url: string) => unwrap<{ removed: boolean }>(api.delete(`${BASE}/listings/${id}/media`, { data: { url } })),
   createLink: (id: number) => unwrap<MediaLinkCreated>(api.post(`${BASE}/listings/${id}/media-link`)),
   revokeLink: (id: number, linkId: number) => unwrap<{ revoked: boolean }>(api.delete(`${BASE}/listings/${id}/media-link/${linkId}`)),
+}
+
+export const prospectMediaApi = {
+  list: (prospectId: number) => unwrap<MediaList>(api.get(`${BASE}/prospects/${prospectId}/media`)),
+  upload: (prospectId: number, files: File[], kind: MediaKind, rightsConfirmed: boolean) => {
+    const fd = new FormData()
+    fd.append("kind", kind)
+    fd.append("rightsConfirmed", rightsConfirmed ? "true" : "false")
+    files.forEach((f) => fd.append("files", f, f.name))
+    return unwrap<UploadOutcome>(api.post(`${BASE}/prospects/${prospectId}/media`, fd, { headers: { "Content-Type": "multipart/form-data" }, timeout: 120000 }))
+  },
+  remove: (prospectId: number, url: string) => unwrap<{ removed: boolean }>(api.delete(`${BASE}/prospects/${prospectId}/media`, { data: { url } })),
+  saveLinks: (prospectId: number, links: { url: string; kind?: string; label?: string }[]) =>
+    unwrap<{ mediaLinks: { url: string; kind: string; label?: string }[] }>(api.put(`${BASE}/prospects/${prospectId}/media-links`, { links })),
 }
 
 /** Plain-language reasons for a file the server refused (the API returns a short code per file). */

@@ -109,7 +109,7 @@ export interface AssigneeSuggestion { userId: number; fullName: string; teamName
 export interface AssigneeList { suggestions: AssigneeSuggestion[]; noCityMatch: boolean; nobody: boolean }
 
 export const shortlistApi = {
-  add: (clientId: number, businessIds: number[], note?: string) => unwrap<{ added: number; alreadyThere: number }>(api.post(`${BASE}/clients/${clientId}/shortlist`, { businessIds, note })),
+  add: (clientId: number, businessIds: number[], note?: string) => unwrap<{ added: number; alreadyThere: number; attachedToAssignmentId?: number }>(api.post(`${BASE}/clients/${clientId}/shortlist`, { businessIds, note })),
   remove: (clientId: number, itemId: number) => unwrap<{ removed: boolean }>(api.delete(`${BASE}/clients/${clientId}/shortlist/${itemId}`)),
   assignees: (clientId: number) => unwrap<AssigneeList>(api.get(`${BASE}/clients/${clientId}/assignees`)),
   assign: (clientId: number, body: { assignedToUserId?: number; reason?: string; note?: string }) => unwrap<{ assignmentId: number; assignedToUserId: number; assigneeName: string; venues: number; reassigned: boolean }>(api.post(`${BASE}/clients/${clientId}/assign`, body)),
@@ -146,6 +146,7 @@ export interface VendorBrief {
   }
   packages: { id: number; name: string; description: string; price: number | null; pricingUnit: string | null; minGuaranteeCount: number | null; includesFood: boolean; capacity: number | null; features: string[] }[]
   menus: { id: number; title: string; price: number | null; pricingUnit: string | null; minGuaranteeCount: number | null; items: string[] }[]
+  halls?: { id: number; name: string; kind: string; capacity: number | null; price: number | null; genderMode?: string; bookingMode?: string }[]
   busyDates: { date: string; slot: string; kind: "booking" | "hold"; status: string }[]
   recentChecks: { id: number; availability: Availability; checkedForDate: string | null; quotedPricePkr: string | null; perHeadPkr: string | null; tokenAmountPkr: string | null; holdUntil: string | null; altSuggestion: string | null; note: string | null; checkedAt: string | null; checkedByName: string | null }[]
   nearby?: RelatedVendors

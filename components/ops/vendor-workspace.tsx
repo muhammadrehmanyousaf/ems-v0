@@ -288,6 +288,23 @@ export function VendorWorkspaceView({ id }: { id: number }) {
 
       <div className="cols-main">
         <div className="stack">
+          {Array.isArray(d.halls) && d.halls.length > 0 && (
+            <Card title={`Halls / Spaces (${d.halls.length})`} sub="Capacities and indicative pricing synced from the vendor's call sheet.">
+              <div className="stack" style={{ gap: 8 }}>
+                {d.halls.map((h) => (
+                  <div key={h.id} className="row between" style={{ padding: "8px 10px", borderRadius: 8, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                    <div>
+                      <span className="strong">{h.name}</span>
+                      {h.kind && <span className="small muted"> · {h.kind}</span>}
+                    </div>
+                    <div className="num strong small">
+                      {[h.capacity ? `${h.capacity} guests` : null, h.price != null ? money(h.price) : null].filter(Boolean).join(" · ") || "—"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
           <PackagesCard id={id} packages={d.packages} />
           <MenusCard id={id} menus={d.menus} />
           <DetailsCard id={id} />

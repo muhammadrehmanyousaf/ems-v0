@@ -23,11 +23,13 @@ export type PricingUnit = "per_head" | "per_event" | null
 export interface PackageView { id: number; name: string; description: string; price: number | null; pricingUnit: PricingUnit; minGuaranteeCount: number | null; includesFood: boolean; capacity: number | null; features: string[] }
 export interface MenuView { id: number; title: string; price: number | null; pricingUnit: PricingUnit; minGuaranteeCount: number | null; items: string[] }
 export interface HistoryRow { id: number | string; at: string; action: string; actorName: string | null; before: unknown; after: unknown }
+export interface HallView { id: number; name: string; kind: string; capacity: number | null; price: number | null }
 export interface VendorPage {
   vendor: VendorRow & { slug: string | null; images: number; email: string | null; emailIsPlaceholder?: boolean; claimed: boolean }
   live: { live: boolean; canTakeLive: boolean; gaps: string[]; status: string }
   packages: PackageView[]
   menus: MenuView[]
+  halls?: HallView[]
   portal: { onboardMode: "new" | "takeover"; onboardedAt: string; prospectId: number | null } | null
   history: HistoryRow[]
 }
