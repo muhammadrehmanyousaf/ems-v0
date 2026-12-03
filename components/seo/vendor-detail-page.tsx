@@ -20,7 +20,7 @@ import { isListingIndexable } from "@/lib/pricing/pricing-validator";
 
 import { safeJsonLd } from "@/lib/seo/jsonld";
 import Image from "next/image"
-import { Phone, MessageCircle, MapPin, Car, ExternalLink } from "lucide-react"
+import { Phone, MessageCircle, MapPin, Car, ExternalLink, Check, ShieldCheck } from "lucide-react"
 import Link from "next/link"
 import type { Metadata } from "next"
 import { notFound, redirect, permanentRedirect } from "next/navigation"
@@ -31,6 +31,7 @@ import VendorInquiryCta from "@/components/seo/vendor-inquiry-cta"
 import { UnavailableButton, VenueUnavailableNotice } from "@/components/venue/venue-unavailable-notice"
 import { readAvailabilityNotice } from "@/lib/plans/venue-availability"
 import VendorOfferings from "@/components/seo/vendor-offerings"
+import { VendorPhotoShowcase, VendorGalleryMosaic } from "@/components/seo/vendor-gallery-showcase"
 import { SeoVendorSecondaryCtas } from "@/components/seo/seo-vendor-secondary-ctas"
 import {
   CITIES,
@@ -400,6 +401,45 @@ export async function VendorDetailPage(input: PageInput) {
   // PLANS-SPEC contract 6: set while the venue's plan is paused. Null for every venue that is taking enquiries.
   const availabilityNotice = readAvailabilityNotice(vendor.raw)
 
+  const heroPhotos =
+    vendor.images && vendor.images.length > 0
+      ? vendor.images
+      : vendor.imageUrl
+        ? [vendor.imageUrl]
+        : []
+
+  const fullAddress = String(vendor.raw?.address || vendor.raw?.vendor?.officeAddress || "").trim()
+  const mapsHref = String(vendor.raw?.vendor?.officeGoogleLink || "").trim()
+  const parkCap = Number(vendor.raw?.carParkingCapacity) || 0
+  const hasParking = parkCap > 0 || vendor.raw?.parking === true
+  const igHref = String(vendor.socialLinks?.instagram || "").trim()
+
+  const hasCleanDesc = vendor.description && !/public records|unclaimed/i.test(vendor.description)
+  const displayDesc = hasCleanDesc
+    ? vendor.description!
+    : `${vendor.name} is a premier ${vt.singular.toLowerCase()} in ${city.name}, offering exceptional event spaces and verified wedding packages for Barat, Walima, Mehndi, and intimate family celebrations. Managed with dedicated on-site support, reliable generator backup, and transparent booking management on Wedding Wala.`
+
+  const policyMatch = displayDesc.match(/\n?\s*Venue Policies:\s*\n/i)
+  const narrativeDesc = policyMatch && policyMatch.index !== undefined
+    ? displayDesc.slice(0, policyMatch.index).trim()
+    : displayDesc.trim()
+  const policyBullets = policyMatch && policyMatch.index !== undefined
+    ? displayDesc
+        .slice(policyMatch.index + policyMatch[0].length)
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^[\s•\-*]+/, "").trim())
+        .filter(Boolean)
+    : []
+
+  const downPct = Number(vendor.raw?.downPayment) || 0
+  const downType = String(vendor.raw?.downPaymentType || "").toLowerCase()
+  const depositLabel =
+    downPct > 0
+      ? downType === "percentage"
+        ? `${downPct}% booking advance`
+        : `Rs ${Math.round(downPct).toLocaleString("en-PK")} advance`
+      : null
+
   return (
     <>
       <script
@@ -407,108 +447,70 @@ export async function VendorDetailPage(input: PageInput) {
         dangerouslySetInnerHTML={{ __html: safeJsonLd(ld) }}
       />
 
-      <div className="container-responsive py-8 sm:py-12">
-        <Breadcrumbs
-          items={[
-            { name: vt.plural, href: `/${vt.slug}` },
-            { name: city.name, href: `/${vt.slug}/${city.slug}` },
-            {
-              name: vendor.name,
-              href: `/${vt.slug}/${city.slug}/${vendor.nameSlug}-${vendor.id}`,
-            },
-          ]}
-          className="mb-6"
-        />
+      <div className="container-responsive py-6 sm:py-10 space-y-10">
+        <div>
+          <Breadcrumbs
+            items={[
+              { name: vt.plural, href: `/${vt.slug}` },
+              { name: city.name, href: `/${vt.slug}/${city.slug}` },
+              {
+                name: vendor.name,
+                href: `/${vt.slug}/${city.slug}/${vendor.nameSlug}-${vendor.id}`,
+              },
+            ]}
+            className="mb-5"
+          />
 
-        {/* Hero */}
-        <header className="mb-10 grid lg:grid-cols-2 gap-8">
-          <div className="aspect-[4/3] relative rounded-md overflow-hidden bg-bridal-cream">
-            {vendor.imageUrl ? (
-              <Image
-                src={vendor.imageUrl}
-                alt={vendor.name}
-                fill
-                priority
-                fetchPriority="high"
-                sizes="(min-width: 1024px) 50vw, 100vw"
-                className="object-cover"
+          {/* Hero: Symmetric 12-column Showcase + Booking Card */}
+          <header className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8 lg:items-start">
+            <div className="lg:col-span-7">
+              <VendorPhotoShowcase
+                images={heroPhotos}
+                vendorName={vendor.name}
+                fallbackImage={fallbackImage}
               />
-            ) : (
-              /* A vendor who has not uploaded photos yet used to get a beige
-                 rectangle with the words "No image" in it — the single most
-                 prominent element on their page, telling every visitor that
-                 something is missing. A category-appropriate editorial photo
-                 fills the space instead, clearly captioned as illustrative so
-                 nobody mistakes it for the venue's own work. The vendor is
-                 separately nudged to upload real ones by the completion card
-                 on their dashboard. */
-              <>
-                <Image
-                  src={fallbackImage.src}
-                  alt={fallbackImage.alt}
-                  fill
-                  priority
-                  fetchPriority="high"
-                  sizes="(min-width: 1024px) 50vw, 100vw"
-                  className="object-cover"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bridal-charcoal/70 to-transparent p-3">
-                  <p className="font-bridal text-[11px] text-white/90">
-                    Photos coming soon — ask {vendor.name} to share theirs
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-
-          <div>
-            <p className="font-bridal text-[10px] uppercase tracking-[0.32em] text-bridal-gold-dark mb-3">
-              {vt.singular} · {city.name}
-            </p>
-            <h1 className="font-display italic text-[36px] sm:text-[44px] leading-tight text-bridal-charcoal">
-              {vendor.name}
-            </h1>
-
-            {vendor.rating > 0 && (
-              <p className="mt-3 font-bridal text-[14px] text-bridal-charcoal">
-                ★ {vendor.rating.toFixed(1)}{" "}
-                <span className="text-bridal-text-soft">
-                  ({vendor.reviewCount} {vendor.reviewCount === 1 ? "review" : "reviews"})
-                </span>
-              </p>
-            )}
-
-            {/* WW-PRICE0 — say "Price on request" rather than nothing. This page
-                serves the canonical vendor URL, so it is what a customer arriving
-                from Google sees. `priceRange` is (correctly) omitted from the
-                JSON-LD in the same case, so we never claim a price we don't have. */}
-            {/* SEO Master Plan Part 2.2 — Single source of truth price display */}
-            <div className="mt-2.5">
-              <p className="font-bridal text-[16px] sm:text-[18px] text-bridal-charcoal font-semibold">
-                {priceDisplay.headline}
-              </p>
-              {priceDisplay.subtext && (
-                <p className="font-bridal text-[12.5px] text-bridal-text-soft mt-0.5">
-                  {priceDisplay.subtext}
-                </p>
-              )}
-              {priceDisplay.confirmationNote && (
-                <p className="font-bridal text-[11px] text-bridal-gold-dark mt-1 flex items-center gap-1.5">
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-bridal-gold" />
-                  <span>{priceDisplay.confirmationNote}</span>
-                </p>
-              )}
             </div>
 
-            {(() => {
-              const fullAddress = String(vendor.raw?.address || vendor.raw?.vendor?.officeAddress || "").trim();
-              const mapsHref = String(vendor.raw?.vendor?.officeGoogleLink || "").trim();
-              const parkCap = Number(vendor.raw?.carParkingCapacity) || 0;
-              const hasParking = parkCap > 0 || vendor.raw?.parking === true;
-              const igHref = String(vendor.socialLinks?.instagram || "").trim();
-              if (!fullAddress && !mapsHref && !hasParking && !igHref) return null;
-              return (
-                <div className="mt-4 space-y-2 rounded-xl border border-bridal-beige bg-bridal-cream/40 px-4 py-3">
+            <div className="lg:col-span-5 rounded-2xl border border-bridal-beige bg-bridal-ivory/95 p-5 sm:p-6 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bridal text-[10.5px] font-semibold uppercase tracking-[0.26em] text-bridal-gold-dark">
+                  {vt.singular} · {city.name}
+                </p>
+                {vendor.rating > 0 && (
+                  <p className="inline-flex items-center gap-1 rounded-full border border-bridal-beige bg-white px-2.5 py-0.5 font-bridal text-[12px] font-medium text-bridal-charcoal">
+                    <span className="text-bridal-gold-dark">★</span>
+                    <span>{vendor.rating.toFixed(1)}</span>
+                    <span className="text-bridal-text-soft">
+                      ({vendor.reviewCount})
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <h1 className="mt-2 font-display italic text-[32px] sm:text-[38px] leading-[1.12] tracking-tight text-bridal-charcoal">
+                {vendor.name}
+              </h1>
+
+              {/* SEO Master Plan Part 2.2 — Single source of truth price display */}
+              <div className="mt-3.5 border-y border-bridal-beige/75 py-3.5">
+                <p className="font-bridal text-[17px] sm:text-[18px] font-semibold leading-snug text-bridal-charcoal">
+                  {priceDisplay.headline}
+                </p>
+                {priceDisplay.subtext && (
+                  <p className="mt-0.5 font-bridal text-[12.5px] text-bridal-text-soft">
+                    {priceDisplay.subtext}
+                  </p>
+                )}
+                {priceDisplay.confirmationNote && (
+                  <p className="mt-1.5 flex items-center gap-1.5 font-bridal text-[11.5px] text-bridal-gold-dark">
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-bridal-gold" />
+                    <span>{priceDisplay.confirmationNote}</span>
+                  </p>
+                )}
+              </div>
+
+              {(fullAddress || hasParking || /^https?:\/\//i.test(mapsHref) || /^https?:\/\//i.test(igHref)) && (
+                <div className="mt-4 space-y-2 rounded-xl border border-bridal-beige/80 bg-bridal-cream/45 px-3.5 py-3">
                   {fullAddress && (
                     <p className="flex items-start gap-2 font-bridal text-[13px] leading-snug text-bridal-text">
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-bridal-gold-dark" aria-hidden />
@@ -516,9 +518,9 @@ export async function VendorDetailPage(input: PageInput) {
                     </p>
                   )}
                   {(hasParking || /^https?:\/\//i.test(mapsHref) || /^https?:\/\//i.test(igHref)) && (
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {hasParking && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-bridal-beige bg-white px-3 py-1 font-bridal text-[12px] text-bridal-charcoal">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-bridal-beige bg-white px-2.5 py-1 font-bridal text-[11.5px] text-bridal-charcoal">
                           <Car className="h-3.5 w-3.5 text-bridal-gold-dark" aria-hidden />
                           <span>{parkCap > 0 ? `${parkCap.toLocaleString("en-PK")}-car parking` : "Parking available"}</span>
                         </span>
@@ -528,7 +530,7 @@ export async function VendorDetailPage(input: PageInput) {
                           href={mapsHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-full border border-bridal-gold/40 bg-white px-3 py-1 font-bridal text-[12px] font-medium text-bridal-gold-dark transition-all duration-150 hover:border-bridal-gold hover:bg-bridal-ivory"
+                          className="inline-flex items-center gap-1 rounded-full border border-bridal-gold/40 bg-white px-2.5 py-1 font-bridal text-[11.5px] font-medium text-bridal-gold-dark transition-all duration-150 hover:border-bridal-gold hover:bg-bridal-cream"
                         >
                           <ExternalLink className="h-3 w-3" aria-hidden />
                           <span>Google Maps Directions</span>
@@ -539,7 +541,7 @@ export async function VendorDetailPage(input: PageInput) {
                           href={igHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-full border border-bridal-beige bg-white px-3 py-1 font-bridal text-[12px] text-bridal-charcoal transition-all duration-150 hover:border-bridal-gold"
+                          className="inline-flex items-center gap-1 rounded-full border border-bridal-beige bg-white px-2.5 py-1 font-bridal text-[11.5px] text-bridal-charcoal transition-all duration-150 hover:border-bridal-gold"
                         >
                           <ExternalLink className="h-3 w-3 text-bridal-gold-dark" aria-hidden />
                           <span>Instagram</span>
@@ -548,55 +550,164 @@ export async function VendorDetailPage(input: PageInput) {
                     </div>
                   )}
                 </div>
-              );
-            })()}
+              )}
 
-            {/*
-              WW-TEST-CASES 2.23 — the six answers that decide whether this
-              venue is even a candidate: how the price is counted, how many
-              people fit, the date, whether food is included, the deposit, and
-              when the music has to stop.
+              {/* WW-TEST-CASES 2.23 — the key answers that decide candidacy */}
+              <div className="mt-1">
+                <VenueAnswers raw={vendor.raw} />
+              </div>
 
-              The hero answered two of them. Everything else lived further down
-              the page, inside a package card, or nowhere — so a couple learned
-              that "From Rs 450,000" was the HALL ONLY after they had already
-              been misled by the headline.
+              {/* A venue whose plan is paused (PLANS-SPEC contract 6) */}
+              {availabilityNotice && <VenueUnavailableNotice text={availabilityNotice.text} className="mt-4" />}
 
-              Placed ABOVE the description on purpose: prose is what you read
-              once you are interested, and these are what decide whether you get
-              that far.
-            */}
-            <VenueAnswers raw={vendor.raw} />
+              <div className="mt-5 space-y-2.5">
+                {availabilityNotice ? (
+                  <div className="flex flex-wrap gap-2">
+                    <UnavailableButton label={priceDisplay.primaryAmount ? "Check availability" : "Ask for a price"} />
+                    <UnavailableButton label="Ask a question" />
+                    <UnavailableButton label="Request a quote" />
+                  </div>
+                ) : (
+                  <>
+                    <Link
+                      href={`/${vendor.id}/booking`}
+                      className="inline-flex w-full items-center justify-center rounded-full bg-bridal-gold px-5 py-3 font-bridal text-[13.5px] font-semibold text-white shadow-sm transition-all duration-150 hover:bg-bridal-gold-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bridal-gold active:scale-[0.98]"
+                    >
+                      {priceDisplay.primaryAmount ? "Check availability" : "Ask for a price"}
+                    </Link>
 
-            {(() => {
-              const hasCleanDesc = vendor.description && !/public records|unclaimed/i.test(vendor.description);
-              const displayDesc = hasCleanDesc
-                ? vendor.description
-                : `${vendor.name} is a premier ${vt.singular.toLowerCase()} in ${city.name}, offering exceptional event spaces and verified wedding packages for Barat, Walima, Mehndi, and intimate family celebrations. Managed with dedicated on-site support, reliable generator backup, and transparent booking management on Wedding Wala.`;
-              return (
-                <p className="mt-5 whitespace-pre-line font-bridal text-[14.5px] text-bridal-text leading-relaxed">
-                  {displayDesc}
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <a
+                        href="tel:03274811220"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-800 px-3.5 py-2.5 font-bridal text-[12.5px] font-semibold text-white shadow-sm transition-all duration-150 hover:bg-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:scale-[0.98]"
+                      >
+                        <Phone className="h-3.5 w-3.5 shrink-0" />
+                        <span>Call 0327-4811220</span>
+                      </a>
+                      <a
+                        href={`https://wa.me/923274811220?text=${encodeURIComponent(`Hi Wedding Wala, I am interested in booking ${vendor.name} in ${city.name}. Can you share pricing and date availability?`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-700 px-3.5 py-2.5 font-bridal text-[12.5px] font-semibold text-white shadow-sm transition-all duration-150 hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:scale-[0.98]"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>WhatsApp Booking Desk</span>
+                      </a>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <VendorInquiryCta businessId={vendor.id} vendorName={vendor.name} />
+                      <SeoVendorSecondaryCtas
+                        businessId={vendor.id}
+                        vendorName={vendor.name}
+                        vendorType={vendor.vendorType}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </header>
+        </div>
+
+        {/* Overview, Policies, What's Included & Cost Planning */}
+        <section className="grid grid-cols-1 gap-6 border-t border-bridal-beige/70 pt-8 lg:grid-cols-12 lg:items-stretch">
+          <div className="flex flex-col justify-between rounded-2xl border border-bridal-beige bg-bridal-ivory/75 p-5 sm:p-6 lg:col-span-7">
+            <div>
+              <h2 className="font-display italic text-[22px] sm:text-[24px] leading-tight tracking-tight text-bridal-charcoal">
+                About {vendor.name}
+              </h2>
+              <p className="mt-3 whitespace-pre-line font-bridal text-[14.5px] leading-relaxed text-bridal-text">
+                {narrativeDesc}
+              </p>
+            </div>
+
+            {policyBullets.length > 0 && (
+              <div className="mt-5 border-t border-bridal-beige/80 pt-4">
+                <p className="font-bridal text-[10.5px] font-semibold uppercase tracking-[0.2em] text-bridal-gold-dark">
+                  Venue Policies &amp; House Rules
                 </p>
-              );
-            })()}
+                <ul className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {policyBullets.map((rule, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-start gap-2.5 rounded-xl border border-bridal-beige/75 bg-white/85 px-3.5 py-2.5 font-bridal text-[13px] leading-snug text-bridal-charcoal"
+                    >
+                      <span aria-hidden className="mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full bg-bridal-gold" />
+                      <span>{rule}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col justify-between gap-5 rounded-2xl border border-bridal-beige bg-bridal-cream/60 p-5 sm:p-6 lg:col-span-5">
+            <div className="space-y-4">
+              {amenityList.length > 0 && (
+                <div>
+                  <h2 className="font-display italic text-[22px] sm:text-[24px] leading-tight tracking-tight text-bridal-charcoal">
+                    What&rsquo;s included
+                  </h2>
+                  <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {amenityList.map((a) => (
+                      <li
+                        key={a}
+                        className="flex items-center gap-2 rounded-xl border border-bridal-beige/80 bg-white/90 px-3 py-2 font-bridal text-[13px] font-medium text-bridal-charcoal"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0 text-bridal-gold-dark" aria-hidden />
+                        <span className="truncate">{a}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(cancelShown || depositLabel) && (
+                <div className={amenityList.length > 0 ? "border-t border-bridal-beige/80 pt-4" : ""}>
+                  <p className="font-bridal text-[10.5px] font-semibold uppercase tracking-[0.2em] text-bridal-gold-dark">
+                    Booking &amp; Cancellation Terms
+                  </p>
+                  <div className="mt-2.5 space-y-2 rounded-xl border border-bridal-beige/75 bg-white/85 px-3.5 py-3">
+                    {cancelShown && (
+                      <div className="flex items-start gap-2 font-bridal text-[13px] text-bridal-charcoal">
+                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-bridal-gold-dark" aria-hidden />
+                        <div>
+                          <p className="font-medium leading-snug">Cancellation · {cancelShown.headline}</p>
+                          {cancelShown.detail && (
+                            <p className="mt-0.5 text-[12px] text-bridal-text-soft">{cancelShown.detail}</p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {depositLabel && (
+                      <p className="flex items-center gap-2 font-bridal text-[13px] text-bridal-charcoal">
+                        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-bridal-gold" />
+                        <span>Deposit to confirm date: <strong className="font-semibold">{depositLabel}</strong></span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Interactive Planning Tool Bridge for Vendor Intent */}
-            <div className="mt-5 rounded-2xl border border-bridal-gold/30 bg-bridal-cream/50 p-4">
+            <div className="mt-auto rounded-xl border border-bridal-gold/35 bg-white/95 p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-lg shadow-sm">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-bridal-cream text-lg">
                   {isVenue ? "🏛️" : vt.slug === "caterers" ? "🍲" : vt.slug === "nikah-khwan" ? "📜" : "💍"}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-bridal text-[11px] font-semibold uppercase tracking-wider text-bridal-gold-dark">
+                  <p className="font-bridal text-[10.5px] font-semibold uppercase tracking-[0.16em] text-bridal-gold-dark">
                     {isVenue
                       ? "Marquee Hidden Charges & AC Cost"
                       : vt.slug === "caterers"
-                      ? "Degh & Catering Portion Calculator"
-                      : vt.slug === "nikah-khwan"
-                      ? "Nikkah Nama & Legal Clauses"
-                      : "Free Pakistani Wedding Planning Tools"}
+                        ? "Degh & Catering Portion Calculator"
+                        : vt.slug === "nikah-khwan"
+                          ? "Nikkah Nama & Legal Clauses"
+                          : "Free Pakistani Wedding Planning Tools"}
                   </p>
-                  <p className="mt-0.5 font-bridal text-[13px] leading-relaxed text-bridal-text">
+                  <p className="mt-1 font-bridal text-[13px] leading-relaxed text-bridal-text">
                     {isVenue ? (
                       <>
                         Calculate generator diesel fuel, AC surcharge &amp; PRA/SRB tax estimates for {vendor.name} with our{" "}
@@ -646,117 +757,26 @@ export async function VendorDetailPage(input: PageInput) {
                 </div>
               </div>
             </div>
-
-            {/* A venue whose plan is paused (PLANS-SPEC contract 6): the page stays up (200) with a calm notice, the enquiry /
-                booking / quote doors are shown disabled, and an existing booking is not affected. */}
-            {availabilityNotice && <VenueUnavailableNotice text={availabilityNotice.text} className="mt-6" />}
-            <div className="mt-6 flex flex-wrap gap-3">
-              {availabilityNotice ? (
-                <>
-                  <UnavailableButton label={priceDisplay.primaryAmount ? "Check availability" : "Ask for a price"} />
-                  <UnavailableButton label="Ask a question" />
-                  <UnavailableButton label="Request a quote" />
-                </>
-              ) : (
-              <>
-              {/* WW-PRICE0 — an unpriced vendor cannot be booked (the server
-                  refuses it), so don't promise availability. The link still goes
-                  to the booking funnel, which renders the price-on-request panel
-                  with the inquiry — one funnel, one guard, no dead end. */}
-              <Link
-                href={`/${vendor.id}/booking`}
-                className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-bridal-gold text-white font-bridal text-[13px] font-medium hover:bg-bridal-gold-dark transition-colors"
-              >
-                {priceDisplay.primaryAmount ? "Check availability" : "Ask for a price"}
-              </Link>
-              {/* Anonymous inquiry — a first-time visitor from Google can ask a
-                  question or ask for a price WITHOUT logging in, and the dialog
-                  drops a form_inquiry Lead straight into the vendor's inbox.
-                  This was flag-gated off, so every visitor arriving from search
-                  was sent to a generic /contact page instead — a lead the vendor
-                  never saw. POST /leads/inquiry verified live (201). */}
-              <VendorInquiryCta businessId={vendor.id} vendorName={vendor.name} />
-              {/* Request a quote + Add to plan existed only on the legacy
-                  /{type}/{id} pages, never here — and THIS is the page Google
-                  sends organic traffic to. Both backends are live
-                  (/quotes/mine and /wedding-plans/mine each 401 against a 200
-                  catch-all), and both surfaces were un-flagged earlier, so the
-                  only thing missing was the door on the page that matters most.
-                  Haggling is how this market actually buys; sending a search
-                  visitor to a fixed price with no way to negotiate loses the
-                  conversation before it starts. */}
-              <SeoVendorSecondaryCtas
-                businessId={vendor.id}
-                vendorName={vendor.name}
-                vendorType={vendor.vendorType}
-              />
-              <a
-                href="tel:03274811220"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-800 text-white font-bridal text-[13px] font-semibold hover:bg-emerald-900 transition-colors shadow-sm"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>Call Booking Desk (0327-4811220)</span>
-              </a>
-              <a
-                href={`https://wa.me/923274811220?text=${encodeURIComponent(`Hi Wedding Wala, I am interested in booking ${vendor.name} in ${city.name}. Can you share pricing and date availability?`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#25D366] text-white font-bridal text-[13px] font-semibold hover:bg-[#20bd5a] transition-colors shadow-sm"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>WhatsApp Booking Desk</span>
-              </a>
-              </>
-              )}
-            </div>
           </div>
-        </header>
+        </section>
 
-        {/* Gallery */}
-        {vendor.images.length > 1 && (
-          <section className="mb-12">
-            <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-5">
-              Gallery
-            </h2>
-            <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {vendor.images.slice(1, 9).map((src, i) => (
-                <li key={i} className="aspect-square relative rounded-md overflow-hidden">
-                  <Image
-                    src={src}
-                    alt={`${vendor.name} — gallery ${i + 1}`}
-                    fill
-                    sizes="(min-width: 1024px) 25vw, 50vw"
-                    className="object-cover"
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {/* Zero-orphan full-width Gallery */}
+        <VendorGalleryMosaic images={heroPhotos} vendorName={vendor.name} />
 
-        {/* WW-CLAIM — the door to a flow that was fully built and unreachable.
-            Shown only on unclaimed imports, directly on the page a venue owner
-            reaches by googling themselves. */}
+        {/* WW-CLAIM — unclaimed imports */}
         {vendor.claimable && (
           <ClaimListingCard businessId={Number(vendor.id)} businessName={vendor.name} />
         )}
 
-        {/* WW-MEDIA — walkthrough clips.
-
-            A venue is a space, and stills do not tell a couple what it feels
-            like to walk into it. Vendors were already sending these over
-            WhatsApp; this is where they belong. `preload="metadata"` so a
-            gallery of clips costs a few KB until someone actually presses play,
-            and no autoplay — a page that starts making noise on a phone in a
-            quiet room is a page people close. */}
+        {/* WW-MEDIA — walkthrough clips */}
         {vendor.videos?.length > 0 && (
-          <section className="mb-12">
-            <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-5">
+          <section className="border-t border-bridal-beige/70 pt-8">
+            <h2 className="font-display italic text-[24px] sm:text-[26px] leading-tight tracking-tight text-bridal-charcoal mb-5">
               Videos
             </h2>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {vendor.videos.slice(0, 6).map((src, i) => (
-                <li key={i} className="overflow-hidden rounded-md bg-black">
+                <li key={i} className="overflow-hidden rounded-2xl border border-bridal-beige bg-black">
                   <video
                     src={src}
                     controls
@@ -771,79 +791,43 @@ export async function VendorDetailPage(input: PageInput) {
           </section>
         )}
 
-        {/* WW-AMENITIES — what the vendor actually ticked in Setup.
+        {/* WW-OFFERINGS — full-width packages & menus */}
+        <VendorOfferings
+          packages={vendor.packages}
+          menus={vendor.menus}
+          city={vendor.city ?? null}
+          businessId={Number(vendor.id) || null}
+        />
 
-            `lib/seo/fetch-vendor.ts` had already normalised `amenities` onto
-            VendorDetail, and this page never referenced it. So a vendor could
-            tick AC, bridal suite, valet, generator backup and covered parking
-            in Business Settings, watch them save, and none of it ever reached
-            the page a couple reads. The data was arriving; the render threw it
-            away.
-
-            Resolution goes through lib/amenities.ts because there are TWO
-            columns and the obvious one is wrong: `amenitiesJson` is canonical
-            (the editor writes it, the server whitelists it) while `amenities`
-            is an older label column holding a subset — 3 labels against 5 keys
-            on the same production row. Rendering the legacy column would have
-            shown fewer facilities than the vendor ticked, which is the original
-            complaint wearing a different hat.
-
-            Renders nothing when the vendor has ticked nothing — an empty
-            heading tells a couple less than no heading at all. */}
-        {amenityList.length > 0 && (
-          <section className="mb-12">
-            <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-5">
-              What&rsquo;s included
-            </h2>
-            <ul className="flex flex-wrap gap-2 max-w-3xl">
-              {amenityList.map((a) => (
-                <li
-                  key={a}
-                  className="inline-flex items-center rounded-full border border-bridal-beige bg-bridal-cream px-3.5 py-1.5 font-bridal text-[13px] text-bridal-text"
-                >
-                  {a}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {/* WW-OFFERINGS — packages and menus as the pamphlet a venue hands over.
-            The previous block printed a name and a bare number: no unit, so a
-            per-head rate and a per-event rate looked identical, and no menus at
-            all. See components/seo/vendor-offerings.tsx. */}
-        <VendorOfferings packages={vendor.packages} menus={vendor.menus} city={vendor.city ?? null} businessId={Number(vendor.id) || null} />
-
-        {/* Hierarchical spaces (Hall→Floor→Partition) — renders nothing until the
-            venue enables NEXT_PUBLIC_VENUE_HIERARCHY_ON; legacy vendors unaffected. */}
+        {/* Hierarchical spaces (Hall->Floor->Partition) */}
         {hasMultiSpace && (
-          <div className="mb-12">
+          <div className="border-t border-bridal-beige/70 pt-8">
             <VenueSpaceSelector businessId={Number(vendor.id)} hasMultiSpace />
           </div>
         )}
 
         {/* Reviews */}
         {vendor.reviews.length > 0 && (
-          <section className="mb-12">
-            <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-5">
+          <section className="border-t border-bridal-beige/70 pt-8">
+            <h2 className="font-display italic text-[24px] sm:text-[26px] leading-tight tracking-tight text-bridal-charcoal mb-5">
               Reviews ({vendor.reviewCount})
             </h2>
-            <ul className="space-y-5 max-w-3xl">
-              {vendor.reviews.slice(0, 5).map((r: any, i: number) => (
+            <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {vendor.reviews.slice(0, 6).map((r: any, i: number) => (
                 <li
                   key={r.id ?? i}
-                  className="rounded-md border border-bridal-beige p-4"
+                  className="rounded-2xl border border-bridal-beige bg-bridal-ivory/80 p-5"
                 >
-                  <div className="flex items-center justify-between">
-                    <p className="font-display italic text-[15px] text-bridal-charcoal">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-display italic text-[16px] text-bridal-charcoal">
                       {r?.author?.fullName ?? r?.authorName ?? "Customer"}
                     </p>
-                    <span className="font-bridal text-[12.5px] text-bridal-charcoal">
+                    <span className="rounded-full border border-bridal-beige bg-white px-2.5 py-0.5 font-bridal text-[12px] font-medium text-bridal-charcoal">
                       ★ {Number(r?.rating ?? 5).toFixed(1)}
                     </span>
                   </div>
                   {r?.comment && (
-                    <p className="mt-2 font-bridal text-[14px] text-bridal-text leading-relaxed">
+                    <p className="mt-2.5 font-bridal text-[14px] text-bridal-text leading-relaxed">
                       {r.comment}
                     </p>
                   )}
@@ -853,31 +837,25 @@ export async function VendorDetailPage(input: PageInput) {
           </section>
         )}
 
-        {/* Category guidance — true, keyword-rich; helps rank + AI-cite */}
-        {/* Prose left, checklist right.
-            This was one `max-w-3xl` column, so on a desktop the whole right
-            half of the section sat empty while the "What to ask" list ran on
-            below the fold. The reading measure is still capped — long lines are
-            genuinely harder to read — but the questions now sit beside the
-            explanation as a card a family can actually work through, which is
-            what that list is for. */}
+        {/* Category guidance — balanced 12-column grid */}
         {guidance && (
-          <section className="mb-12 grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
-            <div className="max-w-2xl space-y-4">
-              <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-4">
-                Booking a {vt.singular.toLowerCase()} in {city.name}
-              </h2>
-              <p className="font-bridal text-[14.5px] text-bridal-text leading-relaxed">
-                {fillCity(guidance.intro)}
-              </p>
+          <section className="grid grid-cols-1 gap-6 border-t border-bridal-beige/70 pt-8 lg:grid-cols-12 lg:items-stretch">
+            <div className="flex flex-col justify-between space-y-5 lg:col-span-7">
+              <div className="space-y-3">
+                <h2 className="font-display italic text-[24px] sm:text-[26px] leading-tight tracking-tight text-bridal-charcoal">
+                  Booking a {vt.singular.toLowerCase()} in {city.name}
+                </h2>
+                <p className="font-bridal text-[14.5px] text-bridal-text leading-relaxed">
+                  {fillCity(guidance.intro)}
+                </p>
+              </div>
 
-              {/* Essential Pakistani Shaadi Guidelines to eliminate empty whitespace */}
-              <div className="mt-6 rounded-2xl border border-bridal-beige bg-bridal-cream/60 p-5 space-y-3">
-                <p className="font-bridal text-[11px] uppercase tracking-[0.2em] font-semibold text-bridal-gold-dark">
+              <div className="rounded-2xl border border-bridal-beige bg-bridal-cream/60 p-5 space-y-3">
+                <p className="font-bridal text-[10.5px] uppercase tracking-[0.2em] font-semibold text-bridal-gold-dark">
                   Important Guidelines for {city.name} Weddings
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2 pt-1">
-                  <div className="rounded-xl border border-bridal-beige/80 bg-white/80 p-3.5">
+                  <div className="rounded-xl border border-bridal-beige/80 bg-white/85 p-3.5">
                     <p className="font-bridal text-[12.5px] font-semibold text-bridal-charcoal">
                       🕒 Closing Curfew &amp; Timings
                     </p>
@@ -885,7 +863,7 @@ export async function VendorDetailPage(input: PageInput) {
                       Venues in {city.name} adhere strictly to official 10:00 PM closing laws. Schedule stage entries and dinner buffet early to ensure a relaxed celebration.
                     </p>
                   </div>
-                  <div className="rounded-xl border border-bridal-beige/80 bg-white/80 p-3.5">
+                  <div className="rounded-xl border border-bridal-beige/80 bg-white/85 p-3.5">
                     <p className="font-bridal text-[12.5px] font-semibold text-bridal-charcoal">
                       ⚡ Generator &amp; AC Backup
                     </p>
@@ -893,7 +871,7 @@ export async function VendorDetailPage(input: PageInput) {
                       Confirm diesel generator fuel arrangements (typically PKR 6,000–12,000/hr) and ensure seamless AC load capacity throughout the function.
                     </p>
                   </div>
-                  <div className="rounded-xl border border-bridal-beige/80 bg-white/80 p-3.5">
+                  <div className="rounded-xl border border-bridal-beige/80 bg-white/85 p-3.5">
                     <p className="font-bridal text-[12.5px] font-semibold text-bridal-charcoal">
                       🍲 One-Dish Rule Compliance
                     </p>
@@ -901,7 +879,7 @@ export async function VendorDetailPage(input: PageInput) {
                       Verify that your menu complies with provincial One-Dish standards (1 meat item + 1 sweet) to avoid municipal inspection penalties.
                     </p>
                   </div>
-                  <div className="rounded-xl border border-bridal-beige/80 bg-white/80 p-3.5">
+                  <div className="rounded-xl border border-bridal-beige/80 bg-white/85 p-3.5">
                     <p className="font-bridal text-[12.5px] font-semibold text-bridal-charcoal">
                       🛡️ Dedicated Booking Manager
                     </p>
@@ -912,95 +890,120 @@ export async function VendorDetailPage(input: PageInput) {
                 </div>
               </div>
             </div>
-            <div className="rounded-xl border border-bridal-beige bg-bridal-cream/40 p-5">
-              <p className="font-bridal text-[11px] uppercase tracking-[0.22em] font-medium text-bridal-gold mb-3">
-                What to ask {vendor.name}
-              </p>
-              <ul className="space-y-2.5">
-                {guidance.ask.map((a, i) => (
-                  <li
-                    key={i}
-                    className="font-bridal text-[14px] text-bridal-text leading-relaxed pl-4 border-l-2 border-bridal-gold/30"
-                  >
-                    {fillCity(a)}
-                  </li>
-                ))}
-              </ul>
+
+            <div className="flex flex-col justify-between rounded-2xl border border-bridal-beige bg-bridal-cream/45 p-5 sm:p-6 lg:col-span-5">
+              <div>
+                <p className="font-bridal text-[11px] uppercase tracking-[0.22em] font-semibold text-bridal-gold-dark mb-4">
+                  What to ask {vendor.name}
+                </p>
+                <ul className="space-y-3">
+                  {guidance.ask.map((a, i) => (
+                    <li
+                      key={i}
+                      className="rounded-xl border border-bridal-beige/70 bg-white/80 px-4 py-3 font-bridal text-[13.5px] text-bridal-text leading-relaxed"
+                    >
+                      {fillCity(a)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </section>
         )}
 
-        {/* FAQ */}
-        <section className="mb-12">
-          <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-5">
+        {/* FAQ — balanced card grid with flush final row */}
+        <section className="border-t border-bridal-beige/70 pt-8">
+          <h2 className="font-display italic text-[24px] sm:text-[26px] leading-tight tracking-tight text-bridal-charcoal mb-5">
             Frequently asked questions
           </h2>
-          {/* Two columns from lg. Same reason: a single narrow column left the
-              right half of a wide screen empty and pushed the later questions
-              a long way down. Each answer keeps its own readable measure. */}
-          <dl className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
-            {allFaqs.map((f) => (
-              <div key={f.question} className="max-w-2xl">
-                <dt className="font-bridal text-[15px] font-semibold text-bridal-charcoal">
-                  {f.question}
-                </dt>
-                <dd className="mt-2 font-bridal text-[14px] text-bridal-text leading-relaxed">
-                  {f.answer}
-                </dd>
-              </div>
-            ))}
+          <dl className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {allFaqs.map((f, idx) => {
+              const spanFull = allFaqs.length % 2 === 1 && idx === allFaqs.length - 1
+              return (
+                <div
+                  key={f.question}
+                  className={`rounded-2xl border border-bridal-beige/85 bg-bridal-ivory/65 p-5 ${spanFull ? "lg:col-span-2" : ""}`}
+                >
+                  <dt className="font-bridal text-[15px] font-semibold leading-snug text-bridal-charcoal">
+                    {f.question}
+                  </dt>
+                  <dd className="mt-2 font-bridal text-[14px] text-bridal-text leading-relaxed">
+                    {f.answer}
+                  </dd>
+                </div>
+              )
+            })}
           </dl>
-        </section>
 
-        {/* In-depth guide bridge (keyword + helpfulness) */}
-        {guidePillar && (
-          <section className="mb-10">
-            <p className="font-bridal text-[14px] text-bridal-text">
+          {guidePillar && (
+            <p className="mt-5 font-bridal text-[14px] text-bridal-text">
               Planning ahead?{" "}
               <Link
                 href={guidePillar.href}
-                className="text-bridal-gold font-semibold hover:underline"
+                className="font-semibold text-bridal-gold-dark underline-offset-4 hover:underline"
               >
                 {guidePillar.label} →
               </Link>
             </p>
-          </section>
-        )}
+          )}
+        </section>
 
-        {/* Related vendors — the internal-link flywheel */}
+        {/* Related vendors — zero empty beige boxes */}
         {related.length > 0 && (
-          <section className="mb-12">
-            <h2 className="font-display italic text-[24px] text-bridal-charcoal mb-5">
-              More {vt.plural.toLowerCase()} in {city.name}
-            </h2>
-            <ul className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <section className="border-t border-bridal-beige/70 pt-8">
+            <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-display italic text-[24px] sm:text-[26px] leading-tight tracking-tight text-bridal-charcoal">
+                More {vt.plural.toLowerCase()} in {city.name}
+              </h2>
+              <Link
+                href={`/${vt.slug}/${city.slug}`}
+                className="font-bridal text-[13px] font-medium text-bridal-gold-dark hover:underline"
+              >
+                View all in {city.name} →
+              </Link>
+            </div>
+            <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {related.map((v) => (
                 <li key={v.id}>
                   <Link
                     href={v.href ?? "#"}
-                    className="group block rounded-md border border-bridal-beige overflow-hidden hover:border-bridal-gold transition-all"
+                    className="group flex h-full flex-col overflow-hidden rounded-2xl border border-bridal-beige bg-bridal-ivory/80 transition-all duration-150 hover:border-bridal-gold hover:shadow-sm"
                   >
-                    <div className="aspect-[4/3] bg-bridal-cream relative overflow-hidden">
+                    <div className="relative aspect-[4/3] overflow-hidden bg-bridal-cream">
                       {v.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={v.imageUrl}
                           alt={v.name}
-                          loading="lazy"
+                          loading="eager"
                           decoding="async"
-                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
-                      ) : null}
+                      ) : (
+                        <>
+                          <Image
+                            src={fallbackImage.src}
+                            alt={`${v.name} — ${vt.singular} in ${city.name}`}
+                            fill
+                            loading="eager"
+                            sizes="(min-width: 1024px) 25vw, 50vw"
+                            className="object-cover opacity-85 transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bridal-charcoal/70 to-transparent px-3 py-2">
+                            <span className="font-bridal text-[11px] text-white/90">
+                              Photos on enquiry
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="p-3">
-                      <p className="font-display italic text-[15px] text-bridal-charcoal group-hover:text-bridal-gold transition-colors line-clamp-1">
+                    <div className="flex flex-1 flex-col justify-between p-3.5">
+                      <p className="font-display italic text-[16px] leading-snug text-bridal-charcoal transition-colors group-hover:text-bridal-gold-dark line-clamp-1">
                         {v.name}
                       </p>
-                      {v.rating > 0 && (
-                        <p className="mt-1 font-bridal text-[12px] text-bridal-text-soft">
-                          ★ {v.rating.toFixed(1)} ({v.reviewCount})
-                        </p>
-                      )}
+                      <p className="mt-1 font-bridal text-[12px] text-bridal-text-soft">
+                        {v.rating > 0 ? `★ ${v.rating.toFixed(1)} (${v.reviewCount})` : city.name}
+                      </p>
                     </div>
                   </Link>
                 </li>
@@ -1010,16 +1013,24 @@ export async function VendorDetailPage(input: PageInput) {
         )}
 
         {/* Other vendor types in this city */}
-        <section className="mb-12">
-          <h2 className="font-display italic text-[20px] text-bridal-charcoal mb-3">
-            Other wedding vendors in {city.name}
-          </h2>
-          <ul className="flex flex-wrap gap-2">
+        <section className="border-t border-bridal-beige/70 pt-8 pb-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="font-display italic text-[20px] leading-tight text-bridal-charcoal">
+              Other wedding vendors in {city.name}
+            </h2>
+            <Link
+              href={`/${vt.slug}/${city.slug}`}
+              className="font-bridal text-[13.5px] font-medium text-bridal-gold-dark hover:underline"
+            >
+              ← Browse more {vt.plural.toLowerCase()} in {city.name}
+            </Link>
+          </div>
+          <ul className="mt-4 flex flex-wrap gap-2">
             {otherTypes.map((t) => (
               <li key={t.slug}>
                 <Link
                   href={`/${t.slug}/${city.slug}`}
-                  className="inline-block px-3 py-1.5 rounded-full border border-bridal-beige hover:border-bridal-gold font-bridal text-[13px] text-bridal-text-soft hover:text-bridal-charcoal transition-all"
+                  className="inline-block rounded-full border border-bridal-beige bg-white/80 px-3.5 py-1.5 font-bridal text-[13px] text-bridal-text-soft transition-all duration-150 hover:border-bridal-gold hover:text-bridal-charcoal"
                 >
                   {t.plural}
                 </Link>
@@ -1028,29 +1039,7 @@ export async function VendorDetailPage(input: PageInput) {
           </ul>
         </section>
 
-        {/* Back to category + city */}
-        <section className="mb-4">
-          <Link
-            href={`/${vt.slug}/${city.slug}`}
-            className="font-bridal text-[14px] text-bridal-gold hover:underline"
-          >
-            ← Browse more {vt.plural.toLowerCase()} in {city.name}
-          </Link>
-        </section>
-
-        {/*
-          WW-TEST-CASES 2.24 — the sticky quote bar.
-
-          The page showed "From PKR 450,000". A Pakistani wedding is priced per
-          head ON TOP of that, so the headline is not a price — it is the start
-          of an arithmetic problem the couple has to finish themselves, having
-          scrolled past the packages, the menus and the minimum guarantee to
-          find the three numbers they need.
-
-          Last in the DOM but sticky, so it sits over the page from the moment
-          they scroll and is still there when the photographs or the menus make
-          them wonder again.
-        */}
+        {/* WW-TEST-CASES 2.24 — sticky quote bar */}
         {!availabilityNotice && (
           <StickyQuoteBar
             raw={vendor.raw}
