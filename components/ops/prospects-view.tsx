@@ -5,10 +5,11 @@ import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, Eye, ExternalLink, Image as ImageIcon, Plus, Trash2, Users, Video } from "lucide-react"
+import { Download, Eye, ExternalLink, Image as ImageIcon, MessageCircle, Phone, Plus, Trash2, Users, Video } from "lucide-react"
 
 import { useOps } from "@/components/ops/ops-shell"
 import { PhoneActions, StatusBadge, dueLabel, fmtPhone } from "@/components/ops/prospect-bits"
+import { toWaNumber } from "@/lib/ops/whatsapp"
 import { Btn, Card, Empty, ErrorState, Field, Input, Modal, Notice, PageHead, Pager, SearchBox, Select, SkelRows, Status, TabBar, Textarea, fmtWhen, useOpsToast } from "@/components/ops/ops-ui"
 import { opsApi, opsErrorMessage } from "@/lib/api/ops"
 import { prospectsApi, type ProspectQuery, type ProspectRow, type ProspectView } from "@/lib/api/ops-prospects"
@@ -131,6 +132,16 @@ function ProspectFactSheetModal({
               <dl className="kv">
                 <dt>Owner / Contact</dt><dd>{p.contactPerson || String(draft.ownerName || "—")}</dd>
                 <dt>Phones</dt><dd>{p.phones.map((x) => x.raw).join(" / ") || "—"}</dd>
+                <dt>Original # (Team Only)</dt>
+                <dd>
+                  {p.internalPhone ? (
+                    <span className="row" style={{ gap: 6 }}>
+                      <span className="strong num">{p.internalPhone}</span>
+                      <a className="btn btn-ghost sm" href={`tel:${p.internalPhone.replace(/[^\d+]/g, "")}`} title="Call Original Number"><Phone size={13} aria-hidden />Call</a>
+                      {toWaNumber(p.internalPhone) && <a className="btn btn-ghost sm" href={`https://wa.me/${toWaNumber(p.internalPhone)}`} target="_blank" rel="noopener noreferrer" title="WhatsApp Original Number"><MessageCircle size={13} aria-hidden />WA</a>}
+                    </span>
+                  ) : "—"}
+                </dd>
                 <dt>WhatsApp</dt><dd>{p.whatsapp || String(draft.whatsappNumber || "—")}</dd>
                 <dt>Email</dt><dd>{p.email || "—"}</dd>
                 <dt>Address</dt><dd>{p.address || String(draft.officeAddress || "—")}</dd>
@@ -292,7 +303,7 @@ export function AddProspectModal({ open, onClose }: { open: boolean; onClose: ()
   const vendorTeams = me.memberships.filter((m) => m.kind === "vendor_outreach")
   const allTeams = useQuery({ queryKey: ["ops", "teams"], queryFn: opsApi.teams, enabled: open && me.scope.all })
   const teamOptions = me.scope.all ? (allTeams.data?.teams ?? []).filter((t) => t.kind === "vendor_outreach" && t.active).map((t) => ({ id: t.id, name: t.name })) : vendorTeams.map((t) => ({ id: t.teamId, name: t.teamName }))
-  const [f, setF] = useState({ name: "", phone: "", whatsapp: "", sameWa: false, usesGenericPhone: false, vendorType: "Wedding venue", city: "", area: "", contactPerson: "", notes: "", teamId: "" })
+  const [f, setF] = useState({ name: "", phone: "", whatsapp: "", internalPhone: "", sameWa: false, usesGenericPhone: false, vendorType: "Wedding venue", city: "", area: "", contactPerson: "", notes: "", teamId: "" })
   const [dup, setDup] = useState<{ prospectId: number; name?: string } | null>(null)
   const [mode, setMode] = useState<"queue" | "workbench" | "done">("workbench")
   useEffect(() => {
@@ -308,6 +319,7 @@ export function AddProspectModal({ open, onClose }: { open: boolean; onClose: ()
         name: f.name,
         phone: effectivePhone,
         whatsapp: (f.sameWa && !f.usesGenericPhone ? effectivePhone : f.whatsapp) || undefined,
+        internalPhone: f.internalPhone.trim() || undefined,
         usesGenericPhone: f.usesGenericPhone,
         vendorType: f.vendorType || undefined,
         city: f.city || undefined,
@@ -386,6 +398,9 @@ export function AddProspectModal({ open, onClose }: { open: boolean; onClose: ()
         <Field label="Phone" htmlFor="ap-phone" required={!f.usesGenericPhone}><Input id="ap-phone" value={f.phone} onChange={set("phone")} placeholder="03274811220 or 0300..." inputMode="tel" /></Field>
         <Field label="WhatsApp number" htmlFor="ap-wa" hint={<label className="check" style={{ marginTop: 2 }}><input type="checkbox" checked={f.sameWa} onChange={(e) => setF((s) => ({ ...s, sameWa: e.target.checked }))} />Same as phone</label>}>
           <Input id="ap-wa" value={f.sameWa ? f.phone : f.whatsapp} disabled={f.sameWa} onChange={set("whatsapp")} placeholder="0300 1234567" inputMode="tel" />
+        </Field>
+        <Field label="Vendor Original Direct # (Team Only)" htmlFor="ap-internal" className="full" hint="Real owner/manager number for internal outreach (stays off public website if Generic # is selected).">
+          <Input id="ap-internal" value={f.internalPhone} onChange={set("internalPhone")} placeholder="0300 1234567" inputMode="tel" />
         </Field>
       </div>
       <div className="form-grid">
@@ -627,6 +642,13 @@ export function ProspectsView() {
                           <td className="nw num" onClick={(e) => e.stopPropagation()}>
                             <div className="stack" style={{ gap: 2 }}>
                               {phone ? <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>{fmtPhone(phone)}<PhoneActions phone={phone} compact /></span> : "—"}
+                              {r.internalPhone && (
+                                <span className="row" style={{ gap: 4, flexWrap: "nowrap", fontSize: 11.5 }}>
+                                  <span style={{ color: "var(--accent-ink)", fontWeight: 600 }}>Orig: {r.internalPhone}</span>
+                                  <a className="ibtn" style={{ width: 22, height: 22 }} href={`tel:${r.internalPhone.replace(/[^\d+]/g, "")}`} title="Call Original Number"><Phone size={12} aria-hidden /></a>
+                                  {toWaNumber(r.internalPhone) && <a className="ibtn" style={{ width: 22, height: 22 }} href={`https://wa.me/${toWaNumber(r.internalPhone)}`} target="_blank" rel="noopener noreferrer" title="WhatsApp Original Number"><MessageCircle size={12} aria-hidden /></a>}
+                                </span>
+                              )}
                               {r.contactPerson && <div className="td-sub">{r.contactPerson}</div>}
                               {r.usesGenericPhone && <span><Status tone="acc">Generic #</Status></span>}
                             </div>

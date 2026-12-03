@@ -136,6 +136,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
   const [usesGenericPhone, setUsesGenericPhone] = useState(true)
   const [phone, setPhone] = useState(GENERIC_DEFAULT)
   const [whatsapp, setWhatsapp] = useState("")
+  const [internalPhone, setInternalPhone] = useState("")
   const [email, setEmail] = useState("")
   const [address, setAddress] = useState("")
   const [mapsUrl, setMapsUrl] = useState("")
@@ -209,6 +210,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
     const firstPh = p.phones?.[0]?.raw || (isGen ? GENERIC_DEFAULT : "")
     setPhone(firstPh)
     setWhatsapp(p.whatsapp || String(d.whatsappNumber || ""))
+    setInternalPhone(p.internalPhone || "")
     setEmail(p.email || String(d.email || ""))
     setOwnerEmailDraft(p.email || String(d.email || ""))
     setAddress(p.address || String(d.officeAddress || ""))
@@ -305,7 +307,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
       name: name.trim(),
       ownerName: contactPerson.trim() || undefined,
       phoneNumber: usesGenericPhone ? (phone.trim() || GENERIC_DEFAULT) : phone.trim(),
-      whatsappNumber: whatsapp.trim() || undefined,
+      whatsappNumber: usesGenericPhone ? undefined : (whatsapp.trim() || undefined),
       email: email.trim() || undefined,
       city: cityObj?.name || undefined,
       subArea: area.trim() || undefined,
@@ -339,6 +341,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
         contactPerson: contactPerson.trim() || null,
         phone: usesGenericPhone ? (phone.trim() || GENERIC_DEFAULT) : phone.trim(),
         whatsapp: whatsapp.trim(),
+        internalPhone: internalPhone.trim() || null,
         usesGenericPhone,
         notes: notes.trim() || null,
         ...(isNew ? { mediaLinks: stagedLinks } : {}),
@@ -458,9 +461,13 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
   const toggleGenericMode = (nextGeneric: boolean) => {
     setUsesGenericPhone(nextGeneric)
     if (nextGeneric) {
-      if (!phone.trim() || phone.replace(/\D/g, "").length < 7) setPhone(GENERIC_DEFAULT)
+      const cleanDigits = phone.replace(/\D/g, "")
+      if (cleanDigits.length >= 10 && cleanDigits.slice(-10) !== "3274811220" && !internalPhone.trim()) {
+        setInternalPhone(phone.trim())
+      }
+      if (!phone.trim() || cleanDigits.length < 7 || cleanDigits.slice(-10) !== "3274811220") setPhone(GENERIC_DEFAULT)
     } else if (phone.replace(/\D/g, "").slice(-10) === "3274811220") {
-      setPhone("")
+      setPhone(internalPhone.trim() || "")
     }
   }
 
@@ -474,8 +481,10 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
   const businessId = liveListing?.business.id || p?.businessId || null
   const isVenue = vendorType === "Wedding venue"
   const showMenus = vendorType === "Wedding venue" || vendorType === "Catering"
-  const waDirect = toWaHref(whatsapp || phone)
+  const waDirect = toWaHref(whatsapp || (usesGenericPhone ? internalPhone : phone))
   const callHref = phone.replace(/\D/g, "").length >= 7 ? `tel:${phone.replace(/\s+/g, "")}` : null
+  const internalCallHref = internalPhone.replace(/\D/g, "").length >= 7 ? `tel:${internalPhone.replace(/\s+/g, "")}` : null
+  const internalWaHref = toWaHref(internalPhone)
   const pending = saveMut.isPending
 
   return (
@@ -601,10 +610,34 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
                       {callHref && <a className="btn btn-ghost sm" href={callHref} title="Call"><Phone size={14} /></a>}
                     </div>
                   </Field>
-                  <Field label="WhatsApp Number (Optional)" htmlFor="wb-wa" hint="If they have a separate WhatsApp">
+                  <Field label="WhatsApp Number (Optional)" htmlFor="wb-wa" hint={usesGenericPhone ? "Internal notes only when Generic Desk # is active" : "If they have a separate WhatsApp"}>
                     <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
                       <Input id="wb-wa" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="03xx xxxxxxx" inputMode="tel" />
                       {waDirect && <a className="btn btn-ghost sm" href={waDirect} target="_blank" rel="noopener noreferrer" title="Open WhatsApp Web"><MessageCircle size={14} /></a>}
+                    </div>
+                  </Field>
+                </div>
+
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--border)" }}>
+                  <Field
+                    label="Vendor&apos;s Original Direct # (Vendor &amp; Client Team Only — Never Shown on Website)"
+                    htmlFor="wb-internal-phone"
+                    hint={
+                      usesGenericPhone
+                        ? "Private direct contact so Vendor &amp; Client teams can call or WhatsApp this vendor directly. When live on weddingwala.pk, ONLY 0327-4811220 will appear."
+                        : "Optional private backup owner/manager mobile for internal team coordination."
+                    }
+                  >
+                    <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                      <Input
+                        id="wb-internal-phone"
+                        value={internalPhone}
+                        onChange={(e) => setInternalPhone(e.target.value)}
+                        placeholder="Owner or manager real mobile/PTCL e.g. 0300-1234567"
+                        inputMode="tel"
+                      />
+                      {internalCallHref && <a className="btn btn-ghost sm" href={internalCallHref} title="Call Original Number"><Phone size={14} aria-hidden />Call</a>}
+                      {internalWaHref && <a className="btn btn-ghost sm" href={internalWaHref} target="_blank" rel="noopener noreferrer" title="WhatsApp Original Number"><MessageCircle size={14} aria-hidden />WA</a>}
                     </div>
                   </Field>
                 </div>

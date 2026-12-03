@@ -174,7 +174,8 @@ export function BookingDetailView({ id }: { id: number }) {
             ) : (
               <div>
                 {vendors.map((v) => {
-                  const vp = (v.phone || "").replace(/[^\d+]/g, "")
+                  const dialPhone = v.internalPhone || v.phone
+                  const vp = (dialPhone || "").replace(/[^\d+]/g, "")
                   const waText = vendorConfirmedClientMessage({
                     vendorName: v.name,
                     kind: "booking",
@@ -189,16 +190,17 @@ export function BookingDetailView({ id }: { id: number }) {
                     tokenAmountPkr: bk.advanceDuePkr,
                     notes: curNotes || bk.additionalRequests,
                   })
-                  const waHrefVendor = vp.length >= 10 ? waWebLink(v.phone, waText) : null
+                  const waHrefVendor = vp.length >= 10 ? waWebLink(dialPhone, waText) : null
                   return (
                     <div key={v.businessId} className="list-row" style={{ alignItems: "flex-start" }}>
                       <div className="grow">
                         <div className="row" style={{ gap: 8 }}>
                           <Link href={`/ops/find/${v.businessId}`} className="td-name" style={{ textDecoration: "underline" }}>{v.name}</Link>
                           {v.vendorType && <Status tone="mut">{v.vendorType}</Status>}
+                          {v.internalPhone && v.publicPhone && v.internalPhone !== v.publicPhone && <Status tone="acc">Website shows {v.publicPhone}</Status>}
                         </div>
                         <div className="small muted" style={{ marginTop: 2 }}>
-                          {[v.city, v.subArea, v.ownerName, v.phone].filter(Boolean).join(" · ")}
+                          {[v.city, v.subArea, v.ownerName, v.internalPhone ? `Direct: ${v.internalPhone}` : v.phone].filter(Boolean).join(" · ")}
                         </div>
                         {(v.packageName || v.menuTitle || v.lineTotal) && (
                           <div className="small" style={{ marginTop: 4 }}>

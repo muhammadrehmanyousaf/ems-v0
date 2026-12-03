@@ -12,10 +12,11 @@ const BASE = "/api/v1/ops/directory"
 export type VendorSource = "registered" | "imported" | "portal"
 export interface VendorRow {
   id: number; name: string; vendorType: string | null; city: string | null; subArea: string | null; ownerName: string | null; phone: string | null
+  internalPhone?: string | null
   phoneIsPlaceholder?: boolean
   live: boolean; status: string; source: VendorSource; packages: number; menus: number; minimumPrice: number | null; maxCapacity: number | null; completenessScore: number | null
 }
-export interface ProspectHit { id: number; name: string; vendorType: string | null; city: string | null; area: string | null; status: string; phone: string | null }
+export interface ProspectHit { id: number; name: string; vendorType: string | null; city: string | null; area: string | null; status: string; phone: string | null; internalPhone?: string | null }
 export interface VendorSearch { q: string; total: number; page: number; pageSize: number; rows: VendorRow[]; prospects: ProspectHit[]; hint?: string }
 export interface VendorSearchQuery { q?: string; type?: string; live?: "live" | "notlive" | ""; page?: number; pageSize?: number }
 

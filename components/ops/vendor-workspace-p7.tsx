@@ -16,7 +16,7 @@ import api from "@/lib/axiosConfig"
 import { vendorConfirmedClientMessage, waWebLink } from "@/lib/ops/whatsapp"
 
 interface VendorFullP7Response {
-  vendor: { id: number; name: string; city: string | null; slug: string | null; phone?: string | null; ownerName?: string | null; completenessScore?: number | null; prospectId?: number | null }
+  vendor: { id: number; name: string; city: string | null; slug: string | null; phone?: string | null; internalPhone?: string | null; ownerName?: string | null; completenessScore?: number | null; prospectId?: number | null }
   bookings: VendorBookingRef[]
   inquiries: VendorInquiryRef[]
   vendorLogs: VendorLogRef[]
@@ -105,7 +105,7 @@ export function VendorWorkspaceExtras({ businessId }: { businessId: number }) {
         listingId={businessId}
         businessName={vendor.name}
         ownerName={vendor.ownerName ?? null}
-        ownerPhone={vendor.phone ?? null}
+        ownerPhone={vendor.internalPhone || vendor.phone || null}
         mode="directory"
         onChanged={() => qc.invalidateQueries({ queryKey: ["ops", "vendor", businessId] })}
       />
@@ -147,13 +147,13 @@ export function VendorWorkspaceExtras({ businessId }: { businessId: number }) {
                         <td className="r nw num">{bk.totalAmount ? `PKR ${fmtNum(Number(bk.totalAmount))}` : "—"}</td>
                         <td className="r nw">
                           <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
-                            {vendor.phone && (
+                            {(vendor.internalPhone || vendor.phone) && (
                               <a
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="btn btn-ghost sm"
                                 href={waWebLink(
-                                  vendor.phone,
+                                  vendor.internalPhone || vendor.phone,
                                   vendorConfirmedClientMessage({
                                     vendorName: vendor.name,
                                     kind: "booking",

@@ -17,6 +17,7 @@ export interface DirectoryVendorRow {
   live: boolean
   completenessScore: number | null
   phone: string | null
+  internalPhone?: string | null
   phoneIsPlaceholder?: boolean
   ownerName: string | null
   source: string | null
@@ -107,6 +108,8 @@ export const directoryOpsApi = {
     unwrap(api.delete(`${BASE}/directory/${businessId}/media-link/${linkId}`)),
   setOwnerEmail: (businessId: number, email: string): Promise<{ ok: boolean; email: string }> =>
     unwrap(api.post(`${BASE}/directory/${businessId}/owner-email`, { email })),
+  setInternalPhone: (businessId: number, phone: string | null): Promise<{ ok: boolean; internalPhone: string | null }> =>
+    unwrap(api.patch(`${BASE}/directory/${businessId}/internal-phone`, { phone })),
 }
 
 export const clientBulkApi = {

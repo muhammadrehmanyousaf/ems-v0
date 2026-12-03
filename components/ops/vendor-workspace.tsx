@@ -239,6 +239,8 @@ export function VendorWorkspaceView({ id }: { id: number }) {
   const [confirmOff, setConfirmOff] = useState(false)
   const [ownerEmail, setOwnerEmail] = useState("")
   const [ownerEmailErr, setOwnerEmailErr] = useState<string | null>(null)
+  const [internalPhoneInput, setInternalPhoneInput] = useState("")
+  const [internalPhoneErr, setInternalPhoneErr] = useState<string | null>(null)
   const saveEmail = useMutation({
     mutationFn: () => directoryOpsApi.setOwnerEmail(id, ownerEmail.trim()),
     onSuccess: () => {
@@ -248,6 +250,17 @@ export function VendorWorkspaceView({ id }: { id: number }) {
       toast({ title: "Owner login email saved", body: "This vendor account is now claimed." })
     },
     onError: (e) => setOwnerEmailErr(opsErrorMessage(e)),
+  })
+  const saveInternalPhone = useMutation({
+    mutationFn: () => directoryOpsApi.setInternalPhone(id, internalPhoneInput.trim() || null),
+    onSuccess: (res) => {
+      setInternalPhoneInput("")
+      setInternalPhoneErr(null)
+      qc.invalidateQueries({ queryKey: key(id) })
+      qc.invalidateQueries({ queryKey: ["ops", "directory"] })
+      toast({ title: res.internalPhone ? "Original internal number saved" : "Internal number cleared", body: "Public website phone remains unchanged." })
+    },
+    onError: (e) => setInternalPhoneErr(opsErrorMessage(e)),
   })
   const setLive = useMutation({
     mutationFn: (live: boolean) => directoryApi.setLive(id, live),
@@ -262,7 +275,8 @@ export function VendorWorkspaceView({ id }: { id: number }) {
   }
   const d = q.data
   const v = d.vendor
-  const wa = toWaNumber(v.phone)
+  const dialNumber = v.internalPhone || v.phone
+  const wa = toWaNumber(dialNumber)
   const canLive = can("ops_onboard_direct")
 
   return (
@@ -276,10 +290,17 @@ export function VendorWorkspaceView({ id }: { id: number }) {
           : <Btn variant="primary" loading={setLive.isPending} disabled={!d.live.canTakeLive} title={d.live.canTakeLive ? undefined : "Fill in what is missing first"} onClick={() => setLive.mutate(true)}>Put live on the site</Btn>) : undefined}
       />
 
-      {v.phoneIsPlaceholder && (
+      {v.phoneIsPlaceholder && !v.internalPhone && (
         <div style={{ marginBottom: 14 }}>
           <Notice tone="warn">
-            <b>Placeholder phone detected (03274811220):</b> This vendor still carries the directory default number. Call or update their real Phone &amp; WhatsApp in <b>Details</b> below so clients and reminders reach the real owner.
+            <b>Placeholder phone detected (03274811220):</b> This vendor does not have a direct owner number saved yet. Add their real number in <b>Original Direct # (Team Only)</b> below while keeping <b>03274811220</b> on the public website.
+          </Notice>
+        </div>
+      )}
+      {v.phoneIsPlaceholder && v.internalPhone && (
+        <div style={{ marginBottom: 14 }}>
+          <Notice tone="info">
+            <b>Generic Website Mode Active:</b> Customers on weddingwala.pk see <b>03274811220</b>, while Vendor &amp; Client teams reach the owner directly at <b>{v.internalPhone}</b>.
           </Notice>
         </div>
       )}
@@ -313,7 +334,8 @@ export function VendorWorkspaceView({ id }: { id: number }) {
           <Card title="Contact">
             <dl className="kv">
               <dt>Owner</dt><dd>{v.ownerName ?? "—"}</dd>
-              <dt>Phone</dt><dd>{v.phone ?? "—"}</dd>
+              <dt>Website Phone</dt><dd>{v.phone ?? "—"}{v.phoneIsPlaceholder ? <> <Status tone="acc">Generic #</Status></> : null}</dd>
+              <dt>Original # (Team)</dt><dd><b>{v.internalPhone ?? "—"}</b></dd>
               {v.email ? <><dt>Email</dt><dd style={{ wordBreak: "break-all" }}>{v.email}</dd></> : <><dt>Email</dt><dd className="muted">{v.claimed ? "—" : "Not claimed yet"}</dd></>}
               <dt>Price from</dt><dd>{money(v.minimumPrice) ?? "—"}</dd>
               <dt>Capacity</dt><dd>{v.maxCapacity && v.maxCapacity > 1 ? `${v.maxCapacity} guests` : "—"}</dd>
@@ -321,10 +343,20 @@ export function VendorWorkspaceView({ id }: { id: number }) {
               <dt>Complete</dt><dd>{v.completenessScore != null ? `${v.completenessScore}%` : "—"}</dd>
             </dl>
             <div className="row" style={{ gap: 6, marginTop: 12, flexWrap: "wrap" }}>
-              {v.phone && <a className="btn btn-primary sm" href={`tel:${v.phone.replace(/[^\d+]/g, "")}`}><Phone size={14} aria-hidden />Call</a>}
+              {dialNumber && <a className="btn btn-primary sm" href={`tel:${dialNumber.replace(/[^\d+]/g, "")}`}><Phone size={14} aria-hidden />{v.internalPhone ? `Call Direct (${v.internalPhone})` : "Call"}</a>}
               {wa && <a className="btn btn-ghost sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${wa}`}>WhatsApp</a>}
             </div>
-            <p className="small muted" style={{ margin: "12px 0 0" }}>Call from your own phone, then record what they tell you here.</p>
+            {can(["ops_listing_edit_on_behalf", "ops_prospect_call"]) && (
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--border)" }}>
+                <Field label={v.internalPhone ? "Update Original Direct # (Team Only)" : "Add Original Direct # (Team Only)"} htmlFor="vw-int-phone" error={internalPhoneErr} hint="Internal only — leaves public website phone (e.g. 03274811220) untouched.">
+                  <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                    <Input id="vw-int-phone" value={internalPhoneInput} onChange={(e) => { setInternalPhoneInput(e.target.value); setInternalPhoneErr(null) }} placeholder={v.internalPhone || "0300 1234567"} inputMode="tel" />
+                    <Btn size="sm" variant="primary" loading={saveInternalPhone.isPending} disabled={!internalPhoneInput.trim() && !v.internalPhone} onClick={() => saveInternalPhone.mutate()}>Save</Btn>
+                  </div>
+                </Field>
+              </div>
+            )}
+            <p className="small muted" style={{ margin: "10px 0 0" }}>Call from your own phone, then record what they tell you here.</p>
           </Card>
           {(v.emailIsPlaceholder || !v.claimed) && canLive && (
             <Card title="Attach owner login email" sub="Replace the placeholder email so the vendor can receive leads and sign in.">

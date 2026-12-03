@@ -22,7 +22,7 @@ export interface ProspectRow {
   attemptCount: number; lastAttemptAt: string | null; nextActionAt: string | null; matchKind: string | null; matchedBusinessId: number | null; businessId?: number | null
   priority: number; sourceType: string; primaryPhoneKey: string | null; phones: ProspectPhone[]; lockedByUserId: number | null; lockedUntil: string | null; createdAt: string
   usesGenericPhone?: boolean; doneAt?: string | null; startingPricePkr?: number | null; capacity?: number | null; vendorSummary?: Record<string, unknown> | null
-  address?: string | null; email?: string | null; website?: string | null; mapsUrl?: string | null; contactPerson?: string | null; whatsapp?: string | null; notes?: string | null
+  address?: string | null; email?: string | null; website?: string | null; mapsUrl?: string | null; contactPerson?: string | null; whatsapp?: string | null; internalPhone?: string | null; notes?: string | null
   socialLinks?: { platform?: string; url: string }[] | null
   images?: string[]; videos?: string[]; brandLogo?: string | null; mediaLinks?: ProspectMediaLink[]
   imagesCount?: number; videosCount?: number
@@ -78,7 +78,7 @@ export const prospectsApi = {
   facets: (): Promise<ProspectFacets> => unwrap(api.get(`${BASE}/prospects/facets`)),
   get: (id: number): Promise<ProspectDetail> => unwrap(api.get(`${BASE}/prospects/${id}`)),
   create: (body: {
-    name: string; phone?: string; whatsapp?: string; vendorType?: string; cityId?: number; city?: string; area?: string; address?: string; email?: string; website?: string; mapsUrl?: string
+    name: string; phone?: string; whatsapp?: string; internalPhone?: string; vendorType?: string; cityId?: number; city?: string; area?: string; address?: string; email?: string; website?: string; mapsUrl?: string
     contactPerson?: string; ownerName?: string; notes?: string; teamId?: number; sourceType?: string; assignToMe?: boolean; startOnboarding?: boolean
     usesGenericPhone?: boolean; markDone?: boolean; price?: number | string; capacity?: number | string; description?: string
   }): Promise<{ prospect: ProspectFull; matchedBusinessId?: number | null }> => unwrap(api.post(`${BASE}/prospects`, body)),

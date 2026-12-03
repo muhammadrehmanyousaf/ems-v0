@@ -41,6 +41,7 @@ export interface ShortlistRow {
   vendorType: string | null; availability: Availability; quotedPricePkr: string | null; perHeadPkr: string | null
   checkedForDate?: string | null; holdUntil?: string | null; tokenAmountPkr?: string | null; altSuggestion?: string | null
   note: string | null; checkedAt: string | null; createdAt: string; checkedByName: string | null; listedPerHeadPkr: string | null
+  internalPhone?: string | null; publicPhone?: string | null
 }
 export type AssignmentStage = "new" | "contacted" | "confirmed" | "unavailable"
 export interface AssignmentRow { id: number; status: "open" | "done" | "cancelled"; stage: AssignmentStage; stageNote: string | null; stageAt: string | null; reason: string | null; note: string | null; createdAt: string; firstActionAt: string | null; closedAt: string | null; assigneeName: string; assignedToUserId: number; assignedByName: string | null }
@@ -173,7 +174,7 @@ export interface MyAssignmentRow {
 export interface AssignedItem {
   id: number; businessId: number; businessName: string; city: string | null; subArea: string | null; maxCapacity: number | null; minimumPrice: string | null; availability: Availability
   quotedPricePkr: string | null; perHeadPkr: string | null; checkedForDate?: string | null; holdUntil?: string | null; tokenAmountPkr?: string | null; altSuggestion?: string | null
-  note: string | null; checkedAt: string | null; contactPhone: string | null; listedPerHeadPkr: string | null
+  note: string | null; checkedAt: string | null; contactPhone: string | null; internalPhone?: string | null; publicPhone?: string | null; listedPerHeadPkr: string | null
 }
 export interface AssignedDetail {
   assignment: { id: number; status: "open" | "done"; stage: AssignmentStage; stageNote: string | null; stageAt: string | null; createdAt: string; firstActionAt: string | null; closedAt: string | null; note: string | null }

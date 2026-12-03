@@ -14,6 +14,7 @@ import { Btn, Card, Chip, Empty, ErrorState, Field, Input, Modal, Notice, PageHe
 import { opsApi, opsErrorMessage, type OpsDisposition } from "@/lib/api/ops"
 import { prospectsApi, tasksApi, type AuditEventRow, type CallChannel, type CallLogRow, type CallOutcome, type ProspectDetail, type ProspectFull } from "@/lib/api/ops-prospects"
 import { CALL_ALLOWED, NOT_INTERESTED_REASONS, OUTCOME_OPTIONS, REASON_LABEL, quickCallbackTimes, toLocalInput } from "@/lib/ops/call-rules"
+import { toWaNumber } from "@/lib/ops/whatsapp"
 import { VENDOR_TYPES } from "@/lib/vendor-types"
 
 const CLOSED_BLOCKED = new Set(["do_not_contact", "duplicate", "invalid", "live", "not_interested"])
@@ -31,7 +32,7 @@ function CallForm({ detail, dispositions, onSaved }: { detail: ProspectDetail; d
   const [channel, setChannel] = useState<CallChannel>("call")
   const [outcome, setOutcome] = useState<CallOutcome | null>(null)
   const [disposition, setDisposition] = useState("")
-  const [phoneUsed, setPhoneUsed] = useState(usablePhones[0]?.raw ?? p.phones[0]?.raw ?? "")
+  const [phoneUsed, setPhoneUsed] = useState(p.internalPhone ?? usablePhones[0]?.raw ?? p.phones[0]?.raw ?? "")
   const [reason, setReason] = useState("")
   const [callbackAt, setCallbackAt] = useState("")
   const [note, setNote] = useState("")
@@ -194,13 +195,13 @@ function EditModal({ prospect, open, onClose, canPriority }: { prospect: Prospec
   const toast = useOpsToast()
   const cities = useQuery({ queryKey: ["ops", "cities"], queryFn: opsApi.cities, enabled: open })
   const [f, setF] = useState({ name: prospect.name, vendorType: prospect.vendorType ?? "", cityId: prospect.cityId ? String(prospect.cityId) : "", area: prospect.area ?? "", address: prospect.address ?? "",
-    mapsUrl: prospect.mapsUrl ?? "", website: prospect.website ?? "", email: prospect.email ?? "", contactPerson: prospect.contactPerson ?? "", notes: prospect.notes ?? "", priority: String(prospect.priority) })
-  useEffect(() => { if (open) setF({ name: prospect.name, vendorType: prospect.vendorType ?? "", cityId: prospect.cityId ? String(prospect.cityId) : "", area: prospect.area ?? "", address: prospect.address ?? "", mapsUrl: prospect.mapsUrl ?? "", website: prospect.website ?? "", email: prospect.email ?? "", contactPerson: prospect.contactPerson ?? "", notes: prospect.notes ?? "", priority: String(prospect.priority) }) }, [open, prospect])
+    mapsUrl: prospect.mapsUrl ?? "", website: prospect.website ?? "", email: prospect.email ?? "", contactPerson: prospect.contactPerson ?? "", internalPhone: prospect.internalPhone ?? "", notes: prospect.notes ?? "", priority: String(prospect.priority) })
+  useEffect(() => { if (open) setF({ name: prospect.name, vendorType: prospect.vendorType ?? "", cityId: prospect.cityId ? String(prospect.cityId) : "", area: prospect.area ?? "", address: prospect.address ?? "", mapsUrl: prospect.mapsUrl ?? "", website: prospect.website ?? "", email: prospect.email ?? "", contactPerson: prospect.contactPerson ?? "", internalPhone: prospect.internalPhone ?? "", notes: prospect.notes ?? "", priority: String(prospect.priority) }) }, [open, prospect])
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((s) => ({ ...s, [k]: e.target.value }))
   const save = useMutation({
     mutationFn: () => prospectsApi.update(prospect.id, {
       name: f.name, vendorType: f.vendorType || null, cityId: f.cityId ? Number(f.cityId) : null, area: f.area || null, address: f.address || null,
-      mapsUrl: f.mapsUrl || null, website: f.website || null, email: f.email || null, contactPerson: f.contactPerson || null, notes: f.notes || null,
+      mapsUrl: f.mapsUrl || null, website: f.website || null, email: f.email || null, contactPerson: f.contactPerson || null, internalPhone: f.internalPhone.trim() || null, notes: f.notes || null,
       ...(canPriority ? { priority: Number(f.priority) } : {}),
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["ops", "prospect", prospect.id] }); toast({ title: "Details saved" }); onClose() },
@@ -215,6 +216,9 @@ function EditModal({ prospect, open, onClose, canPriority }: { prospect: Prospec
         <Field label="City" htmlFor="ed-city"><Select id="ed-city" value={f.cityId} onChange={set("cityId")}><option value="">Not set</option>{(cities.data?.cities ?? []).filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
         <Field label="Area" htmlFor="ed-area"><Input id="ed-area" value={f.area} onChange={set("area")} /></Field>
         <Field label="Contact person" htmlFor="ed-cp"><Input id="ed-cp" value={f.contactPerson} onChange={set("contactPerson")} /></Field>
+        <Field label="Vendor Original Direct # (Team Only)" htmlFor="ed-ip" hint="Direct number for internal outreach; stays off website if Generic Desk # is active.">
+          <Input id="ed-ip" value={f.internalPhone} onChange={set("internalPhone")} placeholder="0300 1234567" inputMode="tel" />
+        </Field>
         <Field label="Address" htmlFor="ed-addr" className="full"><Input id="ed-addr" value={f.address} onChange={set("address")} /></Field>
         <Field label="Google Maps link" htmlFor="ed-maps"><Input id="ed-maps" value={f.mapsUrl} onChange={set("mapsUrl")} inputMode="url" /></Field>
         <Field label="Website" htmlFor="ed-web"><Input id="ed-web" value={f.website} onChange={set("website")} inputMode="url" /></Field>
@@ -352,6 +356,15 @@ export function ProspectDetailView({ id }: { id: number }) {
         <div className="stack">
           <Card title="Phone numbers">
             <div className="stack" style={{ gap: 12 }}>
+              {p.internalPhone && (
+                <div className="stack" style={{ gap: 6, padding: 10, borderRadius: 8, background: "var(--accent-wash)", border: "1px solid var(--border)" }}>
+                  <div className="row between">
+                    <span className="strong num">{p.internalPhone}</span>
+                    <Status tone="acc">Original Direct # (Team Only)</Status>
+                  </div>
+                  <PhoneActions phone={{ raw: p.internalPhone, e164: toWaNumber(p.internalPhone) ? `+${toWaNumber(p.internalPhone)}` : null, key: p.internalPhone.replace(/\D/g, "").slice(-10), kind: "mobile", label: "Original Direct", status: "valid" }} />
+                </div>
+              )}
               {p.phones.map((ph) => (
                 <div key={ph.key} className="stack" style={{ gap: 6 }}>
                   <div className="row between">

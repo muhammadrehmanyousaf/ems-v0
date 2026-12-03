@@ -117,7 +117,14 @@ function ItemCard({ item, client, events, defaultDate, open, onSaved }: {
   return (
     <Card
       title={item.businessName}
-      sub={[item.subArea, item.city, item.maxCapacity && item.maxCapacity > 1 ? `Up to ${item.maxCapacity} guests` : null, item.listedPerHeadPkr ? `Listed ${fmtPkr(item.listedPerHeadPkr)}/head` : null].filter(Boolean).join(" · ")}
+      sub={
+        <span>
+          {[item.subArea, item.city, item.maxCapacity && item.maxCapacity > 1 ? `Up to ${item.maxCapacity} guests` : null, item.listedPerHeadPkr ? `Listed ${fmtPkr(item.listedPerHeadPkr)}/head` : null].filter(Boolean).join(" · ")}
+          {item.internalPhone && item.publicPhone && item.internalPhone !== item.publicPhone && (
+            <> · <span style={{ color: "var(--accent-ink)", fontWeight: 600 }}>Website: {item.publicPhone}</span></>
+          )}
+        </span>
+      }
       actions={
         <span className="row" style={{ gap: 6 }}>
           <Link href={`/ops/find/${item.businessId}`} className="btn btn-ghost sm">

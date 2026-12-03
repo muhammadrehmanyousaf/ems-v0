@@ -19,6 +19,8 @@ export interface OpsBookingVendorRef {
   city: string | null
   vendorType: string | null
   phone: string | null
+  internalPhone?: string | null
+  publicPhone?: string | null
 }
 
 export interface OpsBookingRow {

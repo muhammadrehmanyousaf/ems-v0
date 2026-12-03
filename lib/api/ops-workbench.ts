@@ -42,6 +42,7 @@ export interface WorkbenchSaveBody {
     contactPerson?: string | null
     phone?: string
     whatsapp?: string
+    internalPhone?: string | null
     usesGenericPhone?: boolean
     notes?: string | null
     mediaLinks?: ProspectMediaLink[]

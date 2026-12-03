@@ -170,7 +170,11 @@ export function VendorFinderP7() {
                     <td className="td-mut">{[v.city, v.subArea].filter(Boolean).join(", ") || "—"}</td>
                     <td className="nw num td-mut">
                       <div>{v.phone || "—"}</div>
-                      {v.phoneIsPlaceholder && <Status tone="warn">Placeholder phone</Status>}
+                      {v.internalPhone && (
+                        <div className="small" style={{ color: "var(--accent-ink)", fontWeight: 600 }}>Orig: {v.internalPhone}</div>
+                      )}
+                      {v.phoneIsPlaceholder && !v.internalPhone && <Status tone="warn">Placeholder phone</Status>}
+                      {v.phoneIsPlaceholder && v.internalPhone && <Status tone="acc">Website: Generic #</Status>}
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6 }}>

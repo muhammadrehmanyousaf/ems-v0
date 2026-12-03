@@ -471,6 +471,13 @@ export function ClientDetailView({ id }: { id: number }) {
                           <div className="td-sub">
                             {[s.subArea, s.city, s.maxCapacity && s.maxCapacity > 1 ? `${s.maxCapacity} guests` : null].filter(Boolean).join(" · ")}
                           </div>
+                          {s.internalPhone && (
+                            <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                              <span className="small num" style={{ color: "var(--accent-ink)", fontWeight: 600 }}>Direct: {s.internalPhone}</span>
+                              <a className="ibtn" style={{ width: 22, height: 22 }} href={`tel:${s.internalPhone.replace(/[^\d+]/g, "")}`} title={`Call ${s.businessName}`}><Phone size={12} aria-hidden /></a>
+                              <a className="ibtn" style={{ width: 22, height: 22 }} href={waWebLink(s.internalPhone, `Assalam o alaikum,\nFollowing up from Wedding Wala regarding ${s.businessName}.`)} target="_blank" rel="noopener noreferrer" title={`WhatsApp ${s.businessName}`}><MessageCircle size={12} aria-hidden /></a>
+                            </div>
+                          )}
                           {s.note && <div className="small" style={{ marginTop: 4 }}>{s.note}</div>}
                           {s.altSuggestion && <div className="small" style={{ color: "var(--accent-ink)", marginTop: 2 }}>Alt: {s.altSuggestion}</div>}
                         </td>
