@@ -68,9 +68,9 @@ const GAP_PLAIN: Record<string, string> = {
   whatsapp: "WhatsApp number",
 }
 
-interface PkgRow { name: string; price: string; features: string }
+interface PkgRow { name: string; price: string; features: string; _extra?: Record<string, unknown> }
 interface MenuRow { title: string; price: string; itemsText: string }
-interface HallRow { id?: number; name: string; capacity: string; price: string }
+interface HallRow { id?: number; name: string; kind?: string; capacity: string; price: string }
 
 const JUNK_DISH_RE = /^(detail[-_\s]*icon|icon[-_\s]*detail)$/i
 function parsePkrStr(raw: unknown): string {
@@ -226,11 +226,16 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
     setDescription(String(d.description || ""))
     setPackages(
       Array.isArray(d.packages)
-        ? (d.packages as Record<string, unknown>[]).map((pk) => ({
-            name: String(pk.name || ""),
-            price: parsePkrStr(pk.price),
-            features: cleanPkgFeaturesStr(pk.features),
-          }))
+        ? (d.packages as Record<string, unknown>[]).map((pk) => {
+            const { name: _n, title: _t, price: _p, features: _f, ...rest } = pk
+            void _n; void _t; void _p; void _f
+            return {
+              name: String(pk.name ?? pk.title ?? ""),
+              price: parsePkrStr(pk.price),
+              features: cleanPkgFeaturesStr(pk.features),
+              ...(Object.keys(rest).length ? { _extra: rest } : {}),
+            }
+          })
         : [],
     )
     setMenus(
@@ -246,6 +251,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
       Array.isArray(d.halls)
         ? (d.halls as Record<string, unknown>[]).map((hl) => ({
             ...(hl.id ? { id: Number(hl.id) } : {}),
+            ...(hl.kind ? { kind: String(hl.kind) } : {}),
             name: String(hl.name || ""),
             capacity: parsePkrStr(hl.capacity ?? hl.comfortCapacity),
             price: parsePkrStr(hl.price ?? hl.basePricePkr),
@@ -273,6 +279,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
       .map((p) => {
         const parsed = parsePkrStr(p.price)
         return {
+          ...(p._extra || {}),
           name: p.name.trim(),
           price: parsed !== "" ? Number(parsed) : p.price.trim(),
           features: cleanPkgFeaturesStr(p.features),
@@ -292,6 +299,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
         const priceStr = parsePkrStr(h.price)
         return {
           ...(h.id ? { id: h.id } : {}),
+          ...(h.kind ? { kind: h.kind } : {}),
           name: h.name.trim(),
           capacity: capStr ? Number(capStr) || "" : "",
           price: priceStr !== "" ? Number(priceStr) : "",
@@ -698,7 +706,7 @@ export function WorkbenchView({ prospectId }: { prospectId: number | null }) {
                   </Field>
                 )}
                 <Field label="Short Public Description" htmlFor="wb-desc">
-                  <Input id="wb-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="1–2 line summary for customers" />
+                  <Textarea id="wb-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Paragraph summary, capacity highlights &amp; venue details for customers" />
                 </Field>
               </div>
 
