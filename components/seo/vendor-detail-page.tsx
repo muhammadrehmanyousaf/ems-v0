@@ -574,7 +574,7 @@ export async function VendorDetailPage(input: PageInput) {
                 ? vendor.description
                 : `${vendor.name} is a premier ${vt.singular.toLowerCase()} in ${city.name}, offering exceptional event spaces and verified wedding packages for Barat, Walima, Mehndi, and intimate family celebrations. Managed with dedicated on-site support, reliable generator backup, and transparent booking management on Wedding Wala.`;
               return (
-                <p className="mt-5 font-bridal text-[14.5px] text-bridal-text leading-relaxed">
+                <p className="mt-5 whitespace-pre-line font-bridal text-[14.5px] text-bridal-text leading-relaxed">
                   {displayDesc}
                 </p>
               );
