@@ -205,19 +205,24 @@ export async function fetchVendorHasMultiSpace(id: number): Promise<boolean> {
   }
 }
 
+function cleanImageUrl(raw: unknown): string | undefined {
+  const s = typeof raw === "string" ? raw.split("#")[0].trim() : "";
+  return s || undefined;
+}
+
 function pickFirstImage(raw: any): string | undefined {
   const imgs = raw?.images
   if (Array.isArray(imgs) && imgs.length > 0) {
-    return typeof imgs[0] === "string" ? imgs[0] : imgs[0]?.url
+    return cleanImageUrl(typeof imgs[0] === "string" ? imgs[0] : imgs[0]?.url)
   }
   if (typeof imgs === "string") {
     try {
       const parsed = JSON.parse(imgs)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return typeof parsed[0] === "string" ? parsed[0] : parsed[0]?.url
+        return cleanImageUrl(typeof parsed[0] === "string" ? parsed[0] : parsed[0]?.url)
       }
     } catch {
-      return imgs
+      return cleanImageUrl(imgs)
     }
   }
   return undefined
@@ -234,21 +239,31 @@ function normalizeVideos(raw: any): string[] {
 
 function normalizeImages(raw: any): string[] {
   const imgs = raw?.images
+  let list: unknown[] = []
   if (Array.isArray(imgs)) {
-    return imgs.map((i) => (typeof i === "string" ? i : i?.url)).filter(Boolean)
-  }
-  if (typeof imgs === "string") {
+    list = imgs.map((i) => (typeof i === "string" ? i : i?.url))
+  } else if (typeof imgs === "string") {
     try {
       const parsed = JSON.parse(imgs)
-      if (Array.isArray(parsed)) {
-        return parsed.map((i) => (typeof i === "string" ? i : i?.url)).filter(Boolean)
-      }
-      return [imgs]
+      list = Array.isArray(parsed) ? parsed.map((i) => (typeof i === "string" ? i : i?.url)) : [imgs]
     } catch {
-      return [imgs]
+      list = [imgs]
     }
   }
-  return []
+  return [...new Set(list.map(cleanImageUrl).filter((x): x is string => Boolean(x)))]
+}
+
+function normalizeSocialLinks(raw: any): { instagram?: string; facebook?: string; website?: string } {
+  const arr = Array.isArray(raw?.vendor?.socialLinks) ? raw.vendor.socialLinks : [];
+  const findPlatform = (re: RegExp) => {
+    const hit = arr.find((x: any) => x && typeof x.url === "string" && (re.test(String(x.platform || "")) || re.test(x.url)));
+    return hit ? String(hit.url).trim() : undefined;
+  };
+  return {
+    instagram: raw?.instagram || findPlatform(/instagram/i),
+    facebook: raw?.facebook || findPlatform(/facebook|fb\.com/i),
+    website: raw?.website || raw?.vendor?.website || findPlatform(/website/i),
+  };
 }
 
 function normalize(raw: any): VendorDetail {
@@ -286,11 +301,7 @@ function normalize(raw: any): VendorDetail {
     phone: raw?.phoneNumber ?? raw?.bookingPhone ?? vendor?.phoneNumber,
     email: raw?.bookingEmail ?? vendor?.email,
     websiteUrl: raw?.website ?? vendor?.website,
-    socialLinks: {
-      instagram: raw?.instagram,
-      facebook: raw?.facebook,
-      website: raw?.website,
-    },
+    socialLinks: normalizeSocialLinks(raw),
     amenities: Array.isArray(raw?.amenities) ? raw.amenities : [],
     serviceProvided: Array.isArray(raw?.serviceProvided) ? raw.serviceProvided : [],
     cancellationPolicy: cancellationLabel(raw?.cancellationPolicy ?? raw?.cancelationPolicy ?? ""),

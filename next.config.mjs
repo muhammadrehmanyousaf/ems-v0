@@ -53,6 +53,8 @@ const nextConfig = {
       // refuses to optimize any host not listed here, so these URLs MUST be
       // allow-listed or every vendor image renders broken.
       { protocol: "https", hostname: "res.cloudinary.com" },
+      // Shadiyana CDN external vendor images — passed through directly by lib/image-loader.ts.
+      { protocol: "https", hostname: "d10gxw1e8w7mt0.cloudfront.net" },
     ],
   },
   experimental: {

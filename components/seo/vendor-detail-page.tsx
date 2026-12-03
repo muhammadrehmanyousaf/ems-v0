@@ -20,7 +20,7 @@ import { isListingIndexable } from "@/lib/pricing/pricing-validator";
 
 import { safeJsonLd } from "@/lib/seo/jsonld";
 import Image from "next/image"
-import { Phone, MessageCircle } from "lucide-react"
+import { Phone, MessageCircle, MapPin, Car, ExternalLink } from "lucide-react"
 import Link from "next/link"
 import type { Metadata } from "next"
 import { notFound, redirect, permanentRedirect } from "next/navigation"
@@ -281,7 +281,7 @@ export async function VendorDetailPage(input: PageInput) {
         citySlug: city.slug,
         cityName: city.name,
         regionName: city.region,
-        addressLine: vendor.raw?.address,
+        addressLine: vendor.raw?.address || vendor.raw?.vendor?.officeAddress,
         postalCode: vendor.raw?.postalCode,
         latitude: vendor.raw?.latitude ? Number(vendor.raw.latitude) : undefined,
         longitude: vendor.raw?.longitude ? Number(vendor.raw.longitude) : undefined,
@@ -290,7 +290,7 @@ export async function VendorDetailPage(input: PageInput) {
           : undefined,
         phone: vendor.phone || vendor.raw?.contactPhone,
         email: vendor.email || vendor.raw?.contactEmail,
-        websiteUrl: vendor.websiteUrl || vendor.raw?.website,
+        websiteUrl: vendor.websiteUrl || vendor.raw?.website || vendor.socialLinks?.instagram || vendor.socialLinks?.facebook,
         priceRange: priceDisplay.metaPrice !== "Price on request"
           ? priceDisplay.metaPrice
           : undefined,
@@ -312,13 +312,13 @@ export async function VendorDetailPage(input: PageInput) {
         citySlug: city.slug,
         cityName: city.name,
         regionName: city.region,
-        addressLine: vendor.raw?.address,
+        addressLine: vendor.raw?.address || vendor.raw?.vendor?.officeAddress,
         postalCode: vendor.raw?.postalCode,
         latitude: vendor.raw?.latitude ? Number(vendor.raw.latitude) : undefined,
         longitude: vendor.raw?.longitude ? Number(vendor.raw.longitude) : undefined,
         phone: vendor.phone || vendor.raw?.contactPhone,
         email: vendor.email || vendor.raw?.contactEmail,
-        websiteUrl: vendor.websiteUrl || vendor.raw?.website,
+        websiteUrl: vendor.websiteUrl || vendor.raw?.website || vendor.socialLinks?.instagram || vendor.socialLinks?.facebook,
         priceRange: priceDisplay.metaPrice !== "Price on request"
           ? priceDisplay.metaPrice
           : undefined,
@@ -499,6 +499,57 @@ export async function VendorDetailPage(input: PageInput) {
                 </p>
               )}
             </div>
+
+            {(() => {
+              const fullAddress = String(vendor.raw?.address || vendor.raw?.vendor?.officeAddress || "").trim();
+              const mapsHref = String(vendor.raw?.vendor?.officeGoogleLink || "").trim();
+              const parkCap = Number(vendor.raw?.carParkingCapacity) || 0;
+              const hasParking = parkCap > 0 || vendor.raw?.parking === true;
+              const igHref = String(vendor.socialLinks?.instagram || "").trim();
+              if (!fullAddress && !mapsHref && !hasParking && !igHref) return null;
+              return (
+                <div className="mt-4 space-y-2 rounded-xl border border-bridal-beige bg-bridal-cream/40 px-4 py-3">
+                  {fullAddress && (
+                    <p className="flex items-start gap-2 font-bridal text-[13px] leading-snug text-bridal-text">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-bridal-gold-dark" aria-hidden />
+                      <span>{fullAddress}</span>
+                    </p>
+                  )}
+                  {(hasParking || /^https?:\/\//i.test(mapsHref) || /^https?:\/\//i.test(igHref)) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hasParking && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-bridal-beige bg-white px-3 py-1 font-bridal text-[12px] text-bridal-charcoal">
+                          <Car className="h-3.5 w-3.5 text-bridal-gold-dark" aria-hidden />
+                          <span>{parkCap > 0 ? `${parkCap.toLocaleString("en-PK")}-car parking` : "Parking available"}</span>
+                        </span>
+                      )}
+                      {/^https?:\/\//i.test(mapsHref) && (
+                        <a
+                          href={mapsHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-bridal-gold/40 bg-white px-3 py-1 font-bridal text-[12px] font-medium text-bridal-gold-dark transition-all duration-150 hover:border-bridal-gold hover:bg-bridal-ivory"
+                        >
+                          <ExternalLink className="h-3 w-3" aria-hidden />
+                          <span>Google Maps Directions</span>
+                        </a>
+                      )}
+                      {/^https?:\/\//i.test(igHref) && (
+                        <a
+                          href={igHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-bridal-beige bg-white px-3 py-1 font-bridal text-[12px] text-bridal-charcoal transition-all duration-150 hover:border-bridal-gold"
+                        >
+                          <ExternalLink className="h-3 w-3 text-bridal-gold-dark" aria-hidden />
+                          <span>Instagram</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/*
               WW-TEST-CASES 2.23 — the six answers that decide whether this

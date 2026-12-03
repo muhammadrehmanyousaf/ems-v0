@@ -53,5 +53,10 @@ export default function wwImageLoader({ src, width, quality }: LoaderArgs): stri
     return src.slice(0, cut) + transform + "/" + src.slice(cut);
   }
 
+  // External CDN vendor photos already served optimized directly (avoid Vercel /_next/image 402 quota blocks).
+  if (/^https:\/\/d10gxw1e8w7mt0\.cloudfront\.net\//i.test(src)) {
+    return src.split("#")[0];
+  }
+
   return `/_next/image?url=${encodeURIComponent(src)}&w=${width}&q=${quality || 75}`;
 }

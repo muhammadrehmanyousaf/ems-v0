@@ -326,6 +326,7 @@ function MenuCard({ menu, ruleApplies }: { menu: any; ruleApplies: RuleApplies }
         )}
         <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-bridal text-[11.5px] text-bridal-text-soft">
           {dishCount > 0 && <span>{dishCount} dish{dishCount === 1 ? "" : "es"}</span>}
+          {price <= 0 && <Badge>Per-head rate on enquiry</Badge>}
           {minGuar > 0 && (
             <>
               <span aria-hidden>·</span>
@@ -484,6 +485,7 @@ export function VendorOfferings({ packages, menus, city, businessId }: { package
   // When every package already covers catering, a separate menu section reads
   // as a second bill. Say once, plainly, that it is the same food.
   const allInclusive = pkgs.length > 0 && pkgs.every((p) => packageIncludesFood(p));
+  const hasPricedMenus = mns.some((m) => num(m.price) > 0);
 
   return (
     <>
@@ -534,7 +536,9 @@ export function VendorOfferings({ packages, menus, city, businessId }: { package
           <p className="mb-5 font-bridal text-[13px] text-bridal-text-soft">
             {allInclusive
               ? "Included in the packages above — choose your dishes when you book."
-              : "Per-head catering, charged on your final guest count."}
+              : hasPricedMenus
+                ? "Per-head catering, charged on your final guest count."
+                : "In-house catering menus & dish selections — ask our booking desk for per-head pricing for your guest count."}
           </p>
           <ul className="grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {mns.map((m: any) => (
