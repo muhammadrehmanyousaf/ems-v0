@@ -19,16 +19,17 @@ interface Props {
   vendorName: string;
   /** Button copy — defaults to "Ask a question". */
   label?: string;
+  className?: string;
 }
 
-export default function VendorInquiryCta({ businessId, vendorName, label = "Ask a question" }: Props) {
+export default function VendorInquiryCta({ businessId, vendorName, label = "Ask a question", className = "" }: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center justify-center px-5 py-2.5 rounded-full border border-bridal-beige hover:border-bridal-gold font-bridal text-[13px] text-bridal-charcoal transition-colors"
+        className={`inline-flex items-center justify-center px-5 py-2.5 rounded-full border border-bridal-beige hover:border-bridal-gold font-bridal text-[13px] text-bridal-charcoal transition-colors ${className}`}
       >
         {label}
       </button>

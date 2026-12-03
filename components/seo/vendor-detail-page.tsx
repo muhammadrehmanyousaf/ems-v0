@@ -595,12 +595,17 @@ export async function VendorDetailPage(input: PageInput) {
                       </a>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <VendorInquiryCta businessId={vendor.id} vendorName={vendor.name} />
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 pt-0.5">
+                      <VendorInquiryCta
+                        businessId={vendor.id}
+                        vendorName={vendor.name}
+                        className="w-full px-3 py-2 text-[12px] font-medium bg-white hover:bg-bridal-cream whitespace-nowrap"
+                      />
                       <SeoVendorSecondaryCtas
                         businessId={vendor.id}
                         vendorName={vendor.name}
                         vendorType={vendor.vendorType}
+                        compact
                       />
                     </div>
                   </>
@@ -981,13 +986,13 @@ export async function VendorDetailPage(input: PageInput) {
                         />
                       ) : (
                         <>
-                          <Image
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
                             src={fallbackImage.src}
                             alt={`${v.name} — ${vt.singular} in ${city.name}`}
-                            fill
                             loading="eager"
-                            sizes="(min-width: 1024px) 25vw, 50vw"
-                            className="object-cover opacity-85 transition-transform duration-500 group-hover:scale-105"
+                            decoding="async"
+                            className="absolute inset-0 h-full w-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-105"
                           />
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bridal-charcoal/70 to-transparent px-3 py-2">
                             <span className="font-bridal text-[11px] text-white/90">

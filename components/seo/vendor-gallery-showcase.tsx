@@ -158,15 +158,14 @@ export function VendorPhotoShowcase({
 
   if (validImages.length === 0) {
     return (
-      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-bridal-beige bg-bridal-cream shadow-sm">
-        <Image
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-bridal-beige bg-bridal-cream shadow-sm">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
           src={fallbackImage.src}
           alt={fallbackImage.alt}
-          fill
-          priority
-          fetchPriority="high"
-          sizes="(min-width: 1024px) 58vw, 100vw"
-          className="object-cover"
+          loading="eager"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover"
         />
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bridal-charcoal/75 to-transparent p-4">
           <p className="font-bridal text-[12px] text-white/95">
@@ -189,7 +188,7 @@ export function VendorPhotoShowcase({
 
   return (
     <div>
-      <div className="group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-bridal-beige bg-bridal-cream shadow-sm">
+      <div className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-bridal-beige bg-bridal-cream shadow-sm">
         <button
           type="button"
           onClick={() => setLightboxOpen(true)}

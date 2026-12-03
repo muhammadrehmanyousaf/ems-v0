@@ -28,12 +28,14 @@ export function SeoVendorSecondaryCtas({
   businessId,
   vendorName,
   vendorType,
+  compact = false,
 }: {
   /** The SEO vendor record types this as `string | number`, so accept both and
    *  normalise once here rather than casting at the call site. */
   businessId: number | string
   vendorName: string
   vendorType?: string | null
+  compact?: boolean
 }) {
   const id = Number(businessId)
   const { isAuthenticated } = useUser()
@@ -67,9 +69,13 @@ export function SeoVendorSecondaryCtas({
       <button
         type="button"
         onClick={onRequestQuote}
-        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-bridal-gold/50 bg-white text-bridal-charcoal font-bridal text-[13px] font-medium hover:bg-bridal-cream transition-colors"
+        className={
+          compact
+            ? "inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-full border border-bridal-gold/50 bg-white text-bridal-charcoal font-bridal text-[12px] font-medium hover:bg-bridal-cream transition-colors whitespace-nowrap"
+            : "inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-bridal-gold/50 bg-white text-bridal-charcoal font-bridal text-[13px] font-medium hover:bg-bridal-cream transition-colors"
+        }
       >
-        <Handshake className="w-4 h-4" />
+        <Handshake className="w-3.5 h-3.5 shrink-0" />
         Request a quote
       </button>
 
@@ -78,9 +84,8 @@ export function SeoVendorSecondaryCtas({
         businessName={vendorName}
         vendorType={vendorType ?? undefined}
         variant="detail"
-        // Short enough to sit in the row with the other three rather than
-        // forcing a line of its own.
-        label="Add to my plan"
+        className={compact ? "!px-3 !py-2 !text-[12px] whitespace-nowrap" : ""}
+        label={compact ? "Add to plan" : "Add to my plan"}
       />
 
       <RequestQuoteDialog

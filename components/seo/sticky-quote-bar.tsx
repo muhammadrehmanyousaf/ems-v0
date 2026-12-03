@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Users, Info } from "lucide-react";
 import { quoteEstimate, defaultHeadcount } from "@/lib/seo/quote-estimate";
@@ -47,6 +47,14 @@ export function StickyQuoteBar({
 }) {
   const [guests, setGuests] = useState<number>(() => defaultHeadcount(raw));
   const [open, setOpen] = useState(false);
+  const [scrolledPastHero, setScrolledPastHero] = useState(false);
+
+  useEffect(() => {
+    const check = () => setScrolledPastHero(window.scrollY > 520);
+    check();
+    window.addEventListener("scroll", check, { passive: true });
+    return () => window.removeEventListener("scroll", check);
+  }, []);
 
   const est = useMemo(
     () =>
@@ -61,14 +69,14 @@ export function StickyQuoteBar({
 
   // A venue we cannot reduce gets no bar at all. A sticky strip saying "no
   // price" would follow the couple down the page repeating something the hero
-  // already told them once.
-  if (!est.comparable) return null;
+  // already told them once. Also keep the hero booking card uncluttered above the fold.
+  if (!est.comparable || !scrolledPastHero) return null;
 
   const cap = Number(raw?.maxCapacity) || 5000;
   const clamp = (n: number) => Math.max(1, Math.min(cap, n));
 
   return (
-    <div className="sticky bottom-0 z-30 -mx-4 mt-10 border-t border-bridal-beige bg-bridal-ivory/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-bridal-beige bg-bridal-ivory/95 px-4 py-3 shadow-[0_-6px_20px_rgba(32,20,16,0.06)] backdrop-blur sm:px-6">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 gap-y-3">
         {/* The question that turns three numbers into an answer. */}
         <label className="flex items-center gap-2" htmlFor="ww-quote-guests">
